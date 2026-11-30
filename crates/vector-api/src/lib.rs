@@ -225,3 +225,9 @@ async fn run_vectorize_response(bytes: Vec<u8>, options: ApiOptions) -> Response
             .into_response(),
     }
 }
+
+pub async fn serve(bind: &str) -> std::io::Result<()> {
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    println!("Rustorizer listening on http://{bind}");
+    axum::serve(listener, build_router()).await
+}

@@ -97,35 +97,67 @@ impl From<CliNoise> for NoiseReduction {
     }
 }
 
+#[derive(Copy, Clone, ValueEnum)]
+enum CliPreset {
+    Clipart,
+    Gradient,
+    Photo,
+    Line,
+}
+
 #[derive(Parser)]
-#[command(name = "vector-cli", about = "High-precision Rust image vectorizer CLI & benchmark")]
+#[command(
+    name = "rustorizer",
+    about = "Convert PNG/JPEG/WebP/BMP/GIF images to clean, minimal SVGs",
+    after_help = "Examples:\n  rustorizer logo.png\n  rustorizer logo.png out.svg\n  rustorizer icon.png --preset gradient\n  rustorizer ui\n  rustorizer --benchmark-suite"
+)]
 struct Args {
+    /// Input image path, or "ui" to launch the local web workbench
+    #[arg(value_name = "INPUT")]
+    input_pos: Option<PathBuf>,
+
+    /// Optional output SVG path (defaults to <INPUT>.svg)
+    #[arg(value_name = "OUTPUT")]
+    output_pos: Option<PathBuf>,
+
     #[arg(short, long)]
     input: Option<PathBuf>,
 
     #[arg(short, long)]
     output: Option<PathBuf>,
 
-    #[arg(long, value_enum, default_value_t = CliModel::Clipart)]
-    model: CliModel,
+    /// Quick preset matching Studio Workbench (clipart, gradient, photo, line)
+    #[arg(short, long, value_enum)]
+    preset: Option<CliPreset>,
 
-    #[arg(long, value_enum, default_value_t = CliAlgorithm::Overlap)]
-    algorithm: CliAlgorithm,
+    /// Launch local Studio web workbench
+    #[arg(long, default_value_t = false)]
+    ui: bool,
 
-    #[arg(long, default_value_t = 2)]
-    overlap: u8,
+    /// Port for `rustorizer ui` / `--ui` (default 8080)
+    #[arg(long, default_value_t = 8080)]
+    port: u16,
+
+    #[arg(long, value_enum)]
+    model: Option<CliModel>,
+
+    #[arg(long, value_enum)]
+    algorithm: Option<CliAlgorithm>,
+
+    #[arg(long)]
+    overlap: Option<u8>,
 
     #[arg(long, default_value_t = 5)]
     roundness: u8,
 
-    #[arg(long, default_value_t = 5.0)]
-    min_area: f32,
+    #[arg(long)]
+    min_area: Option<f32>,
 
-    #[arg(long, default_value_t = 20)]
-    tolerance: u8,
+    #[arg(long)]
+    tolerance: Option<u8>,
 
-    #[arg(long, value_enum, default_value_t = CliDeAa::Smart)]
-    deantialiasing: CliDeAa,
+    #[arg(long, value_enum)]
+    deantialiasing: Option<CliDeAa>,
 
     #[arg(long, value_enum, default_value_t = CliNoise::Off)]
     noise_reduction: CliNoise,
@@ -416,44 +448,123 @@ fn run_benchmark_suite() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn serve_ui(port: u16) -> Result<(), Box<dyn std::error::Error>> {
+    let bind = std::env::var("VECTOR_API_BIND").unwrap_or_else(|_| format!("127.0.0.1:{port}"));
+    let rt = tokio::runtime::Runtime::new()?;
+    rt.block_on(vector_api::serve(&bind))?;
+    Ok(())
+}
+
+fn build_config_from_args(args: &Args) -> VectorizeConfig {
+    let mut cfg = VectorizeConfig::default();
+    if let Some(preset) = args.preset {
+        match preset {
+            CliPreset::Clipart => {
+                cfg.model = Model::Clipart;
+                cfg.algorithm = Algorithm::Overlap;
+                cfg.overlap_px = 2;
+                cfg.tolerance = 18;
+                cfg.min_area = 5.0;
+                cfg.deantialiasing = DeAntialiasing::Smart;
+                cfg.fit_gradients = false;
+            }
+            CliPreset::Gradient => {
+                cfg.model = Model::Photo;
+                cfg.algorithm = Algorithm::Overlap;
+                cfg.overlap_px = 2;
+                cfg.tolerance = 22;
+                cfg.min_area = 4.0;
+                cfg.deantialiasing = DeAntialiasing::Off;
+                cfg.fit_gradients = true;
+            }
+            CliPreset::Photo => {
+                cfg.model = Model::Photo;
+                cfg.algorithm = Algorithm::Overlap;
+                cfg.overlap_px = 2;
+                cfg.tolerance = 8;
+                cfg.min_area = 4.0;
+                cfg.deantialiasing = DeAntialiasing::Off;
+                cfg.fit_gradients = false;
+            }
+            CliPreset::Line => {
+                cfg.model = Model::Drawing;
+                cfg.algorithm = Algorithm::Overlap;
+                cfg.overlap_px = 3;
+                cfg.tolerance = 20;
+                cfg.min_area = 5.0;
+                cfg.deantialiasing = DeAntialiasing::Smart;
+                cfg.fit_gradients = false;
+            }
+        }
+    }
+
+    if let Some(m) = args.model {
+        cfg.model = m.into();
+    }
+    if let Some(a) = args.algorithm {
+        cfg.algorithm = a.into();
+    }
+    if let Some(ov) = args.overlap {
+        cfg.overlap_px = ov;
+    }
+    cfg.roundness = args.roundness;
+    if let Some(ma) = args.min_area {
+        cfg.min_area = ma;
+    }
+    if let Some(t) = args.tolerance {
+        cfg.tolerance = t;
+    }
+    if let Some(da) = args.deantialiasing {
+        cfg.deantialiasing = da.into();
+    }
+    cfg.noise_reduction = args.noise_reduction.into();
+    cfg.upscale_2x = args.upscale_2x;
+    cfg.upscale_4x = args.upscale_4x;
+    cfg.circle_detection = !args.no_circles;
+    cfg.emit_circle_primitives = !args.no_emit_circles || args.emit_circles;
+    cfg.remove_background = args.remove_background;
+    cfg.mrf_denoise = !args.no_mrf_denoise;
+    if args.fit_gradients {
+        cfg.fit_gradients = true;
+    }
+    cfg.target_max_bytes = args.target_max_bytes;
+    cfg.paint_by_numbers = args.paint_by_numbers.then_some(PaintByNumbersConfig {
+        min_radius: args.pbn_min_radius,
+    });
+    cfg.debug_xray = args.debug_xray;
+    cfg.standalone_xml = args.standalone_xml;
+    cfg
+}
+
+pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
+    let wants_ui = args.ui
+        || args
+            .input_pos
+            .as_deref()
+            .and_then(|p| p.to_str())
+            .is_some_and(|s| matches!(s, "ui" | "serve"));
+    if wants_ui {
+        return serve_ui(args.port);
+    }
+
+    let raw_input = args.input.clone().or_else(|| args.input_pos.clone());
     if args.benchmark_suite {
         run_benchmark_suite()?;
-        if args.input.is_none() {
+        if raw_input.is_none() {
             return Ok(());
         }
     }
-    let input = args.input.ok_or("missing --input (or pass --benchmark-suite)")?;
+    let input = raw_input.ok_or("missing input image (e.g. `rustorizer input.png`, `rustorizer ui`, or `--help`)")?;
     let bytes = fs::read(&input)?;
 
-    let cfg = VectorizeConfig {
-        model: args.model.into(),
-        algorithm: args.algorithm.into(),
-        overlap_px: args.overlap,
-        roundness: args.roundness,
-        min_area: args.min_area,
-        tolerance: args.tolerance,
-        deantialiasing: args.deantialiasing.into(),
-        noise_reduction: args.noise_reduction.into(),
-        upscale_2x: args.upscale_2x,
-        upscale_4x: args.upscale_4x,
-        circle_detection: !args.no_circles,
-        emit_circle_primitives: !args.no_emit_circles || args.emit_circles,
-        remove_background: args.remove_background,
-        mrf_denoise: !args.no_mrf_denoise,
-        fit_gradients: args.fit_gradients,
-        target_max_bytes: args.target_max_bytes,
-        paint_by_numbers: args.paint_by_numbers.then_some(PaintByNumbersConfig {
-            min_radius: args.pbn_min_radius,
-        }),
-        debug_xray: args.debug_xray,
-        standalone_xml: args.standalone_xml,
-        ..VectorizeConfig::default()
-    };
+    let cfg = build_config_from_args(&args);
 
     let res = vectorize_bytes(&bytes, &cfg)?;
-    let out_path = args.output.unwrap_or_else(|| input.with_extension("svg"));
+    let out_path = args
+        .output
+        .or(args.output_pos)
+        .unwrap_or_else(|| input.with_extension("svg"));
     fs::write(&out_path, &res.document.svg)?;
 
     let total_segs: usize = res
@@ -554,4 +665,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_supports_positional_presets_and_ui_mode() {
+        let simple = Args::try_parse_from(["rustorizer", "logo.png"]).unwrap();
+        assert_eq!(simple.input_pos, Some(PathBuf::from("logo.png")));
+        assert_eq!(simple.output_pos, None);
+
+        let two = Args::try_parse_from(["rustorizer", "a.png", "b.svg", "--preset", "gradient"]).unwrap();
+        assert_eq!(two.input_pos, Some(PathBuf::from("a.png")));
+        assert_eq!(two.output_pos, Some(PathBuf::from("b.svg")));
+        let cfg = build_config_from_args(&two);
+        assert_eq!(cfg.model, Model::Photo);
+        assert!(cfg.fit_gradients);
+        assert_eq!(cfg.tolerance, 22);
+
+        let ui = Args::try_parse_from(["rustorizer", "ui", "--port", "9090"]).unwrap();
+        assert_eq!(ui.input_pos, Some(PathBuf::from("ui")));
+        assert_eq!(ui.port, 9090);
+    }
 }
