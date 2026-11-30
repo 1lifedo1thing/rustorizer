@@ -850,6 +850,20 @@
       color: var(--muted);
     }
 
+    /* Smooth, page-wide theme change (only while switching). */
+    html.theme-anim,
+    html.theme-anim *,
+    html.theme-anim *::before,
+    html.theme-anim *::after {
+      transition:
+        background-color 0.3s ease,
+        border-color 0.3s ease,
+        color 0.3s ease,
+        fill 0.3s ease,
+        stroke 0.3s ease,
+        box-shadow 0.3s ease;
+    }
+
     @media (prefers-reduced-motion: reduce) {
 
       *,
@@ -1393,15 +1407,19 @@
       clearTimeout(copyTimer);
       copyTimer = setTimeout(() => btn.classList.remove("copied"), 1600);
     });
+    let themeAnimTimer = null;
     el("themeBtn").addEventListener("click", () => {
       const root = document.documentElement;
       const cur = root.getAttribute("data-theme");
       const sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
       const isDark = cur ? cur === "dark" : sysDark;
       const next = isDark ? "light" : "dark";
+      root.classList.add("theme-anim");
       root.setAttribute("data-theme", next);
       try { localStorage.setItem("studio-theme", next); } catch (e) { }
       syncThemeBtn();
+      clearTimeout(themeAnimTimer);
+      themeAnimTimer = setTimeout(() => root.classList.remove("theme-anim"), 340);
     });
     el("bgModeBtn").addEventListener("click", () => {
       const prev = state.bgModes[state.bgIdx];

@@ -543,51 +543,14 @@
             white-space: nowrap;
         }
 
-        /* Footer actions (matches home) */
-        .actions {
-            margin-top: 40px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-
-        .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            height: 32px;
-            padding: 0 16px;
-            border-radius: 9999px;
-            font-family: inherit;
-            font-size: 14.5px;
-            line-height: 1;
-            font-weight: 440;
-            font-variation-settings: "wght" 440;
-            text-decoration: none;
-            cursor: pointer;
-            border: 0;
-            transition: opacity 0.15s ease, background-color 0.2s ease, color 0.2s ease;
-        }
-
-        .btn:hover {
-            opacity: 0.9;
-        }
-
-        .btn-primary {
-            background-color: var(--accent);
-            color: #ffffff;
-            font-weight: 630;
-            font-variation-settings: "wght" 630;
-        }
-
-        .btn-secondary {
-            background-color: var(--btn-secondary-bg);
-            color: var(--btn-secondary-text);
-        }
-
         .signoff {
             margin-top: 32px;
+            font-size: 13.5px;
+            color: var(--text-muted);
+        }
+
+        .credit {
+            margin-top: 4px;
             font-size: 13.5px;
             color: var(--text-muted);
         }
@@ -600,6 +563,20 @@
             main {
                 padding: 8px;
             }
+        }
+
+        /* Smooth, page-wide theme change (only while switching). */
+        html.theme-anim,
+        html.theme-anim *,
+        html.theme-anim *::before,
+        html.theme-anim *::after {
+            transition:
+                background-color 0.3s ease,
+                border-color 0.3s ease,
+                color 0.3s ease,
+                fill 0.3s ease,
+                stroke 0.3s ease,
+                box-shadow 0.3s ease;
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -967,12 +944,9 @@ rustorizer ui --host 0.0.0.0 --port 8080</code></pre>
   docs/            Architecture notes</code></pre>
         </section>
 
-        <div class="actions">
-            <a href="/studio" class="btn btn-primary">Open Studio</a>
-            <a href="https://github.com/dqev/rustorizer" class="btn btn-secondary" target="_blank"
-                rel="noopener noreferrer">GitHub</a>
-        </div>
         <p class="signoff">Rustorizer &middot; MIT License</p>
+        <p class="credit">Built by <a href="https://x.com/devchauhann3" target="_blank"
+                rel="noopener noreferrer">Dev Chauhan</a></p>
     </main>
 
     <script>
@@ -987,8 +961,10 @@ rustorizer ui --host 0.0.0.0 --port 8080</code></pre>
 
             syncState();
 
+            var themeTimer = null;
             btn.addEventListener('click', function () {
                 var nextDark = root.getAttribute('data-theme') !== 'dark';
+                root.classList.add('theme-anim');
                 if (nextDark) {
                     root.setAttribute('data-theme', 'dark');
                 } else {
@@ -998,6 +974,10 @@ rustorizer ui --host 0.0.0.0 --port 8080</code></pre>
                     localStorage.setItem('theme', nextDark ? 'dark' : 'light');
                 } catch (e) { }
                 syncState();
+                window.clearTimeout(themeTimer);
+                themeTimer = window.setTimeout(function () {
+                    root.classList.remove('theme-anim');
+                }, 340);
             });
 
             var copyIcon = '<svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +

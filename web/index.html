@@ -84,6 +84,7 @@
             --stage-bar: #e3e3e6;
             --stage-bar-soft: #ebebee;
             --stage-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.09);
+            --link: #2563eb;
         }
 
         [data-theme="dark"] {
@@ -102,6 +103,7 @@
             --stage-bar: #343438;
             --stage-bar-soft: #2b2b2f;
             --stage-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.45);
+            --link: #7fb0f7;
         }
 
         @font-face {
@@ -312,6 +314,23 @@
             margin-top: 26px;
         }
 
+        .credit {
+            margin-top: 22px;
+            font-size: 13.5px;
+            line-height: 18px;
+            color: var(--text-muted);
+        }
+
+        .credit a {
+            color: var(--link);
+            text-decoration: none;
+            transition: opacity 0.15s ease, color 0.2s ease;
+        }
+
+        .credit a:hover {
+            opacity: 0.82;
+        }
+
         .ss-stage {
             position: relative;
             background: var(--card-bg);
@@ -497,6 +516,20 @@
             }
         }
 
+        /* Smooth, page-wide theme change (only while switching). */
+        html.theme-anim,
+        html.theme-anim *,
+        html.theme-anim *::before,
+        html.theme-anim *::after {
+            transition:
+                background-color 0.3s ease,
+                border-color 0.3s ease,
+                color 0.3s ease,
+                fill 0.3s ease,
+                stroke 0.3s ease,
+                box-shadow 0.3s ease;
+        }
+
         @media (prefers-reduced-motion: reduce) {
 
             *,
@@ -674,6 +707,9 @@
                 </div>
             </div>
         </section>
+
+        <p class="credit">Built by <a href="https://x.com/devchauhann3" target="_blank"
+                rel="noopener noreferrer">Dev Chauhan</a></p>
     </main>
 
     <script>
@@ -688,8 +724,10 @@
 
             syncState();
 
+            var themeTimer = null;
             btn.addEventListener('click', function () {
                 var nextDark = root.getAttribute('data-theme') !== 'dark';
+                root.classList.add('theme-anim');
                 if (nextDark) {
                     root.setAttribute('data-theme', 'dark');
                 } else {
@@ -699,6 +737,10 @@
                     localStorage.setItem('theme', nextDark ? 'dark' : 'light');
                 } catch (e) { }
                 syncState();
+                window.clearTimeout(themeTimer);
+                themeTimer = window.setTimeout(function () {
+                    root.classList.remove('theme-anim');
+                }, 340);
             });
 
             var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
