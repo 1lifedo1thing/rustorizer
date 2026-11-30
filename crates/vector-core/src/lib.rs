@@ -1,0 +1,186 @@
+pub mod centerline;
+pub mod circle;
+pub mod color;
+pub mod config;
+pub mod curve_fit;
+pub mod preprocess;
+pub mod quantize;
+pub mod smooth;
+pub mod stack;
+pub mod svg;
+pub mod topology;
+
+use std::time::Instant;
+
+use image::RgbaImage;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::color::Rgb8;
+use crate::config::VectorizeConfig;
+use crate::preprocess::{preprocess_image, PreprocessedImage};
+use crate::quantize::{quantize_image, suggest_palette_candidates, ColorGroup};
+use crate::stack::assemble_vector_document_full;
+use crate::svg::{PaintByNumbersLabel, VectorDocument};
+use crate::topology::build_region_map;
+
+#[derive(Error, Debug)]
+pub enum VectorizeError {
+    #[error("image decode error: {0}")]
+    ImageDecode(#[from] image::ImageError),
+    #[error("empty image dimensions")]
+    EmptyImage,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PipelineTimings {
+    pub preprocess_ms: f64,
+    pub quantize_ms: f64,
+    pub topology_ms: f64,
+    pub vectorize_ms: f64,
+    pub total_ms: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct VectorizeResult {
+    pub document: VectorDocument,
+    pub colors: Vec<ColorGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paint_by_numbers_labels: Vec<PaintByNumbersLabel>,
+    pub timings: PipelineTimings,
+}
+
+pub fn suggest_palette_candidates_bytes(bytes: &[u8], counts: &[usize]) -> Result<Vec<Vec<Rgb8>>, VectorizeError> {
+    let img = image::load_from_memory(bytes)?.to_rgba8();
+    if img.width() == 0 || img.height() == 0 {
+        return Err(VectorizeError::EmptyImage);
+    }
+    let pre = preprocess_image(&img, &VectorizeConfig::default());
+    Ok(suggest_palette_candidates(&pre, counts))
+}
+
+/// Vectorize an encoded image byte slice (PNG/JPEG/BMP/WebP/GIF).
+pub fn vectorize_bytes(bytes: &[u8], cfg: &VectorizeConfig) -> Result<VectorizeResult, VectorizeError> {
+    let img = image::load_from_memory(bytes)?.to_rgba8();
+    vectorize_rgba(&img, cfg)
+}
+
+fn run_from_pre(
+    pre: &PreprocessedImage,
+    cfg: &VectorizeConfig,
+) -> (VectorDocument, Vec<ColorGroup>, Vec<PaintByNumbersLabel>, f64, f64, f64) {
+    let t1 = Instant::now();
+    let quant = quantize_image(pre, cfg);
+    let quantize_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+    let t2 = Instant::now();
+    let regions = build_region_map(&quant, cfg.min_area);
+    let topology_ms = t2.elapsed().as_secs_f64() * 1000.0;
+
+    let t3 = Instant::now();
+    let (document, pbn_labels) = assemble_vector_document_full(Some(pre), &quant, &regions, cfg);
+    let vectorize_ms = t3.elapsed().as_secs_f64() * 1000.0;
+
+    (document, quant.groups, pbn_labels, quantize_ms, topology_ms, vectorize_ms)
+}
+
+/// Vectorize an RGBA image buffer end-to-end.
+pub fn vectorize_rgba(img: &RgbaImage, cfg: &VectorizeConfig) -> Result<VectorizeResult, VectorizeError> {
+    if img.width() == 0 || img.height() == 0 {
+        return Err(VectorizeError::EmptyImage);
+    }
+    let t_start = Instant::now();
+
+    let t0 = Instant::now();
+    let pre = preprocess_image(img, cfg);
+    let preprocess_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let (mut document, mut colors, mut paint_by_numbers_labels, mut quantize_ms, mut topology_ms, mut vectorize_ms) =
+        run_from_pre(&pre, cfg);
+
+    if let Some(max_bytes) = cfg.target_max_bytes {
+        if document.svg.len() > max_bytes {
+            let mut try_cfg = cfg.clone();
+            let base_tol = cfg.curve_error_tol.unwrap_or(0.65);
+            let schedules: [(f32, f32, u8); 5] = [
+                (base_tol.max(1.1), cfg.min_area.max(12.0), 0),
+                (base_tol.max(1.8), cfg.min_area.max(24.0), 10),
+                (base_tol.max(2.6), cfg.min_area.max(48.0), 20),
+                (base_tol.max(3.6), cfg.min_area.max(96.0), 32),
+                (base_tol.max(5.0), cfg.min_area.max(180.0), 45),
+            ];
+            for &(err_tol, min_area, tol_boost) in &schedules {
+                try_cfg.curve_error_tol = Some(err_tol);
+                try_cfg.min_area = min_area;
+                try_cfg.tolerance = cfg.tolerance.saturating_add(tol_boost).min(85);
+                if tol_boost > 0 && try_cfg.overlap_px > 1 {
+                    try_cfg.overlap_px = 1;
+                }
+                let (d, c, p, qms, tms, vms) = run_from_pre(&pre, &try_cfg);
+                quantize_ms += qms;
+                topology_ms += tms;
+                vectorize_ms += vms;
+                if d.svg.len() < document.svg.len() {
+                    document = d;
+                    colors = c;
+                    paint_by_numbers_labels = p;
+                }
+                if document.svg.len() <= max_bytes {
+                    break;
+                }
+            }
+        }
+    }
+
+    let total_ms = t_start.elapsed().as_secs_f64() * 1000.0;
+
+    Ok(VectorizeResult {
+        document,
+        colors,
+        paint_by_numbers_labels,
+        timings: PipelineTimings {
+            preprocess_ms,
+            quantize_ms,
+            topology_ms,
+            vectorize_ms,
+            total_ms,
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Algorithm;
+    use image::{Rgba, RgbaImage};
+
+    #[test]
+    fn end_to_end_synthetic_circle_and_square_all_modes() {
+        let mut img = RgbaImage::from_pixel(64, 64, Rgba([255, 255, 255, 255]));
+        for y in 16..48 {
+            for x in 16..48 {
+                let dx = x as f32 - 32.0;
+                let dy = y as f32 - 32.0;
+                if dx * dx + dy * dy <= 14.0 * 14.0 {
+                    img.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+                }
+            }
+        }
+
+        for algo in [
+            Algorithm::Overlap,
+            Algorithm::Merge,
+            Algorithm::NoOverlap,
+            Algorithm::Single,
+            Algorithm::Contour,
+            Algorithm::Border,
+            Algorithm::Centerline,
+        ] {
+            let mut cfg = VectorizeConfig::default();
+            cfg.algorithm = algo;
+            let res = vectorize_rgba(&img, &cfg).expect("vectorize failed");
+            assert!(res.document.svg.contains("<svg"), "missing svg tag for {:?}", algo);
+            assert!(!res.document.layers.is_empty(), "empty layers for {:?}", algo);
+        }
+    }
+}

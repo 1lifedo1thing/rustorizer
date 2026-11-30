@@ -1,0 +1,10 @@
+[package]
+name = "vector-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+image.workspace = true
+rayon.workspace = true
+serde.workspace = true
+thiserror.workspace = true

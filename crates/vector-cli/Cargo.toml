@@ -1,0 +1,12 @@
+[package]
+name = "vector-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+vector-core = { path = "../vector-core" }
+clap.workspace = true
+image.workspace = true
+resvg.workspace = true
+serde_json.workspace = true
+tiny-skia.workspace = true

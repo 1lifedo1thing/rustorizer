@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <title>Rustorizer — Local PNG to SVG Workbench</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface-1: #efefef;
+      --surface-2: #e8e8e8;
+      --surface-3: #e5e5e5;
+      --text: #000000;
+      --text-alt: #5f5f5f;
+      --text-muted: #8a8a8a;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #000000;
+        --surface-1: #121212;
+        --surface-2: #181818;
+        --surface-3: #1f1f1f;
+        --text: #ffffff;
+        --text-alt: #efefef;
+        --text-muted: #8a8a8a;
+        color-scheme: dark;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #000000;
+      --surface-1: #121212;
+      --surface-2: #181818;
+      --surface-3: #1f1f1f;
+      --text: #ffffff;
+      --text-alt: #efefef;
+      --text-muted: #8a8a8a;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+      overscroll-behavior: none;
+    }
+    html, body { min-height: 100dvh; }
+    :focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+    .page {
+      width: 100%;
+      max-width: 1440px;
+      margin-inline: auto;
+      padding: 20px clamp(16px, 3vw, 32px) 48px;
+    }
+    header {
+      background: var(--bg);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .brand h1 {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+    .brand span {
+      color: var(--text-alt);
+      font-size: 13px;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 18px;
+      border: 0;
+      border-radius: 9999px;
+      font: 500 13px/1 inherit;
+      cursor: pointer;
+      transition: background-color .2s ease, opacity .2s ease;
+    }
+    .btn-primary { background: var(--text); color: var(--bg); }
+    .btn-primary:hover { opacity: .88; }
+    .btn-primary:disabled, .btn-secondary:disabled { opacity: .45; cursor: not-allowed; }
+    .btn-secondary { background: var(--surface-1); color: var(--text); }
+    .btn-secondary:hover { background: var(--surface-3); }
+    .btn-sm { padding: 7px 14px; font-size: 12px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 9999px;
+      background: var(--surface-1);
+      color: var(--text-alt);
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    @media (min-width: 1024px) {
+      .workspace { grid-template-columns: 320px 1fr; align-items: start; }
+    }
+    .card {
+      background: var(--surface-1);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .card h2 {
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      margin: 0 0 14px;
+    }
+    .controls-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    label {
+      font-size: 12px;
+      color: var(--text-alt);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    select, input[type="number"] {
+      width: 100%;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 0;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font: inherit;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--text);
+      cursor: pointer;
+    }
+    .checks {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .check-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    .check-item input { accent-color: var(--text); width: 15px; height: 15px; cursor: pointer; }
+    .main-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .dropzone {
+      background: var(--surface-1);
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      transition: background-color .2s ease;
+    }
+    .dropzone:hover, .dropzone.dragover { background: var(--surface-2); }
+    .dropzone-title { font-weight: 600; color: var(--text); }
+    .dropzone-sub { color: var(--text-alt); font-size: 13px; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .view-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+    @media (min-width: 768px) {
+      .view-grid { grid-template-columns: 1fr 1fr; }
+    }
+    .stage-card {
+      background: var(--surface-1);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .stage-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--text-alt);
+    }
+    .stage-head strong { color: var(--text); font-weight: 600; }
+    .viewport {
+      position: relative;
+      height: 440px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .viewport.dragging { cursor: grabbing; }
+    .viewport.canvas-light { background: #ffffff; }
+    .viewport.canvas-dark { background: #121212; }
+    .viewport.canvas-mid { background: #8a8a8a; }
+    .stage-layer {
+      transform-origin: center center;
+      will-change: transform;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .stage-layer img, .stage-layer svg {
+      max-width: 100%;
+      max-height: 400px;
+      width: auto;
+      height: auto;
+      display: block;
+      image-rendering: pixelated;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    @media (min-width: 640px) { .stats-grid { grid-template-columns: repeat(4, 1fr); } }
+    .stat-tile {
+      background: var(--surface-1);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .stat-label { font-size: 12px; color: var(--text-muted); }
+    .stat-val { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; margin-top: 2px; }
+    .swatches {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 9999px;
+      background: var(--surface-2);
+      font-size: 12px;
+    }
+    .dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .cand-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .code-box {
+      width: 100%;
+      min-height: 140px;
+      max-height: 260px;
+      overflow: auto;
+      background: var(--surface-2);
+      color: var(--text-alt);
+      border-radius: 10px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      margin: 0;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div class="brand">
+        <h1>Rustorizer</h1>
+        <span>Local Rust SVG workbench</span>
+      </div>
+      <div class="actions">
+        <span class="pill" id="healthPill">API: checking…</span>
+        <button class="btn btn-secondary btn-sm" id="themeBtn" type="button">Theme</button>
+        <button class="btn btn-secondary" id="downloadBtn" type="button" disabled>Download SVG</button>
+        <button class="btn btn-primary" id="runBtn" type="button" disabled>Re-run Vectorizer</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="card controls-stack">
+        <h2>Pipeline Settings</h2>
+
+        <div class="field-row">
+          <button class="btn btn-secondary btn-sm" id="presetClipart" type="button">Flat Clipart</button>
+          <button class="btn btn-secondary btn-sm" id="presetGradient" type="button">Gradient Icon</button>
+          <button class="btn btn-secondary btn-sm" id="presetPhoto" type="button">Photo</button>
+          <button class="btn btn-secondary btn-sm" id="presetLine" type="button">Line Drawing</button>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="modelSel">Model</label>
+            <select id="modelSel">
+              <option value="clipart">Clipart</option>
+              <option value="photo">Photo</option>
+              <option value="sketch">Sketch</option>
+              <option value="drawing">Drawing</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="algoSel">Algorithm</label>
+            <select id="algoSel">
+              <option value="overlap">Overlap</option>
+              <option value="merge">Merge</option>
+              <option value="no_overlap">No Overlap</option>
+              <option value="single">Single</option>
+              <option value="stroked_single">Stroked Single</option>
+              <option value="border">Border</option>
+              <option value="contour">Contour</option>
+              <option value="centerline">Centerline</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="overlapRange">Overlap (px) <span id="overlapVal">2</span></label>
+          <input id="overlapRange" type="range" min="0" max="5" step="1" value="2">
+        </div>
+
+        <div class="field">
+          <label for="roundnessRange">Roundness <span id="roundnessVal">5</span></label>
+          <input id="roundnessRange" type="range" min="0" max="5" step="1" value="5">
+        </div>
+
+        <div class="field">
+          <label for="tolRange">Color Tolerance (%) <span id="tolVal">20</span></label>
+          <input id="tolRange" type="range" min="0" max="90" step="1" value="20">
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="minAreaNum">Min Area</label>
+            <input id="minAreaNum" type="number" min="0" max="500" step="1" value="5">
+          </div>
+          <div class="field">
+            <label for="budgetNum">Max Bytes</label>
+            <input id="budgetNum" type="number" min="0" step="512" placeholder="Off">
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="deAaSel">De-Antialias</label>
+            <select id="deAaSel">
+              <option value="smart">Smart</option>
+              <option value="off">Off</option>
+              <option value="min">Min</option>
+              <option value="low">Low</option>
+              <option value="mid">Mid</option>
+              <option value="high">High</option>
+              <option value="max">Max</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="noiseSel">Denoise</label>
+            <select id="noiseSel">
+              <option value="off">Off</option>
+              <option value="low">Low</option>
+              <option value="high">High</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="checks">
+          <label class="check-item">Circle Detection <input id="circleChk" type="checkbox" checked></label>
+          <label class="check-item">Emit &lt;circle&gt; Primitives <input id="emitCircleChk" type="checkbox" checked></label>
+          <label class="check-item">MRF Edge Refinement <input id="mrfChk" type="checkbox" checked></label>
+          <label class="check-item">Accent Recovery <input id="accentChk" type="checkbox" checked></label>
+          <label class="check-item">Fit Linear Gradients <input id="gradChk" type="checkbox"></label>
+          <label class="check-item">2x EPX Upscale <input id="up2Chk" type="checkbox"></label>
+          <label class="check-item">Remove Outer Background <input id="rmBgChk" type="checkbox"></label>
+          <label class="check-item">Paint-By-Numbers <input id="pbnChk" type="checkbox"></label>
+          <label class="check-item">X-Ray Node Overlay <input id="xrayChk" type="checkbox"></label>
+          <label class="check-item">Standalone XML Header <input id="xmlChk" type="checkbox" checked></label>
+        </div>
+
+        <div>
+          <button class="btn btn-secondary btn-sm" id="clearCustomPalBtn" type="button" disabled>
+            Clear Pinned Palette
+          </button>
+        </div>
+      </aside>
+
+      <main class="main-stack">
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload PNG or raster image">
+          <div>
+            <div class="dropzone-title" id="fileTitle">Drop a PNG, JPEG, or WebP here, or click to pick</div>
+            <div class="dropzone-sub" id="fileSub">All processing runs locally against POST /v1/vectorize</div>
+          </div>
+          <button class="btn btn-secondary" type="button" id="pickBtn">Choose File</button>
+          <input id="fileInput" class="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp">
+        </div>
+
+        <div class="toolbar">
+          <div class="actions">
+            <button class="btn btn-secondary btn-sm" id="zoomOutBtn" type="button">Zoom -</button>
+            <button class="btn btn-secondary btn-sm" id="zoomResetBtn" type="button">Reset View (1x)</button>
+            <button class="btn btn-secondary btn-sm" id="zoomInBtn" type="button">Zoom +</button>
+            <span class="pill" id="zoomLbl">100%</span>
+          </div>
+          <div class="actions">
+            <button class="btn btn-secondary btn-sm" id="bgModeBtn" type="button">Canvas BG: Auto</button>
+            <button class="btn btn-secondary btn-sm" id="palBtn" type="button" disabled>Suggest Palettes</button>
+          </div>
+        </div>
+
+        <div class="view-grid">
+          <div class="stage-card">
+            <div class="stage-head">
+              <strong>Original Raster</strong>
+              <span id="rasterDims">-</span>
+            </div>
+            <div class="viewport" id="rasterVp">
+              <div class="stage-layer" id="rasterLayer">
+                <span style="color:var(--text-muted)">No image uploaded</span>
+              </div>
+            </div>
+          </div>
+          <div class="stage-card">
+            <div class="stage-head">
+              <strong>Vectorized SVG</strong>
+              <span id="svgDims">-</span>
+            </div>
+            <div class="viewport" id="svgVp">
+              <div class="stage-layer" id="svgLayer">
+                <span style="color:var(--text-muted)">SVG output will appear here</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-label">Total Time</div>
+            <div class="stat-val" id="statMs">-</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">Color Layers</div>
+            <div class="stat-val" id="statColors">-</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">Path Segments</div>
+            <div class="stat-val" id="statSegs">-</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">SVG Bytes</div>
+            <div class="stat-val" id="statBytes">-</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Detected Palette &amp; Candidates</h2>
+          <div class="swatches" id="swatchList">
+            <span style="color:var(--text-muted)">Upload an image to inspect extracted groups.</span>
+          </div>
+          <div class="cand-row" id="candRow"></div>
+        </div>
+
+        <div class="card">
+          <h2>Generated SVG Markup</h2>
+          <pre class="code-box" id="svgCode">Waiting for vectorization...</pre>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      file: null,
+      rasterUrl: null,
+      lastSvg: "",
+      lastFileName: "output.svg",
+      customPalette: null,
+      scale: 1,
+      tx: 0,
+      ty: 0,
+      bgModes: ["", "canvas-light", "canvas-dark", "canvas-mid"],
+      bgLabels: ["Auto", "White", "Dark", "Gray"],
+      bgIdx: 0,
+      busy: false,
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/health");
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        el("healthPill").textContent = "API: ready (v" + data.version + ")";
+      } catch {
+        el("healthPill").textContent = "API: unreachable";
+      }
+    }
+
+    function readOptions() {
+      const budget = parseInt(el("budgetNum").value, 10);
+      const opts = {
+        model: el("modelSel").value,
+        algorithm: el("algoSel").value,
+        overlap_px: parseInt(el("overlapRange").value, 10),
+        roundness: parseInt(el("roundnessRange").value, 10),
+        tolerance: parseInt(el("tolRange").value, 10),
+        min_area: parseFloat(el("minAreaNum").value) || 0,
+        deantialiasing: el("deAaSel").value,
+        noise_reduction: el("noiseSel").value,
+        circle_detection: el("circleChk").checked,
+        emit_circle_primitives: el("emitCircleChk").checked,
+        mrf_denoise: el("mrfChk").checked,
+        accent_recovery: el("accentChk").checked,
+        fit_gradients: el("gradChk").checked,
+        upscale_2x: el("up2Chk").checked,
+        remove_background: el("rmBgChk").checked,
+        debug_xray: el("xrayChk").checked,
+        standalone_xml: el("xmlChk").checked,
+        format: "json",
+      };
+      if (el("pbnChk").checked) opts.paint_by_numbers = { min_radius: 4.0 };
+      if (budget > 0) opts.target_max_bytes = budget;
+      if (state.customPalette && state.customPalette.length) {
+        opts.custom_palette = state.customPalette;
+      }
+      return opts;
+    }
+
+    function applyTransform() {
+      const t = `translate(${state.tx.toFixed(1)}px, ${state.ty.toFixed(1)}px) scale(${state.scale.toFixed(3)})`;
+      el("rasterLayer").style.transform = t;
+      el("svgLayer").style.transform = t;
+      el("zoomLbl").textContent = Math.round(state.scale * 100) + "%";
+    }
+
+    function resetView() {
+      state.scale = 1;
+      state.tx = 0;
+      state.ty = 0;
+      applyTransform();
+    }
+
+    function bindViewport(vp) {
+      let drag = null;
+      vp.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        vp.setPointerCapture(e.pointerId);
+        vp.classList.add("dragging");
+        drag = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
+      });
+      vp.addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        state.tx = drag.tx + (e.clientX - drag.x);
+        state.ty = drag.ty + (e.clientY - drag.y);
+        applyTransform();
+      });
+      const end = () => {
+        drag = null;
+        vp.classList.remove("dragging");
+      };
+      vp.addEventListener("pointerup", end);
+      vp.addEventListener("pointercancel", end);
+      vp.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+        state.scale = Math.max(0.2, Math.min(24, state.scale * factor));
+        applyTransform();
+      }, { passive: false });
+    }
+
+    async function vectorizeFile() {
+      if (!state.file || state.busy) return;
+      state.busy = true;
+      el("runBtn").disabled = true;
+      el("runBtn").textContent = "Processing…";
+
+      try {
+        const fd = new FormData();
+        fd.append("file", state.file);
+        fd.append("options", JSON.stringify(readOptions()));
+        const res = await fetch("/v1/vectorize", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Vectorize failed");
+
+        const doc = data.document;
+        state.lastSvg = doc.svg;
+        el("svgLayer").innerHTML = doc.svg;
+        el("svgDims").textContent = `${doc.width}×${doc.height} (${doc.viewbox})`;
+
+        const segs = doc.layers.reduce(
+          (acc, l) => acc + l.paths.reduce((s, p) => s + p.segment_count, 0),
+          0
+        );
+        el("statMs").textContent = data.timings.total_ms.toFixed(1) + " ms";
+        el("statColors").textContent = String(data.colors.length);
+        el("statSegs").textContent = String(segs);
+        el("statBytes").textContent = doc.svg.length.toLocaleString() + " B";
+        el("svgCode").textContent = doc.svg;
+        el("downloadBtn").disabled = false;
+
+        const sw = el("swatchList");
+        sw.innerHTML = "";
+        data.colors.forEach((g) => {
+          const item = document.createElement("span");
+          item.className = "swatch";
+          const dot = document.createElement("span");
+          dot.className = "dot";
+          dot.style.background = g.fill;
+          item.appendChild(dot);
+          item.appendChild(document.createTextNode(`${g.fill} · ${g.area_pct.toFixed(1)}%`));
+          sw.appendChild(item);
+        });
+      } catch (err) {
+        el("svgCode").textContent = "Error: " + err.message;
+      } finally {
+        state.busy = false;
+        el("runBtn").disabled = !state.file;
+        el("runBtn").textContent = "Re-run Vectorizer";
+      }
+    }
+
+    async function loadPaletteCandidates() {
+      if (!state.file) return;
+      el("palBtn").disabled = true;
+      try {
+        const buf = await state.file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let bin = "";
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        const b64 = btoa(bin);
+        const res = await fetch("/v1/palettes", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ image_base64: b64, counts: [2, 4, 8, 12, 16] }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Failed to generate palettes");
+        const row = el("candRow");
+        row.innerHTML = "";
+        data.palettes.forEach((pal) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "btn btn-secondary btn-sm";
+          b.textContent = `Pin ${pal.length} colors`;
+          b.onclick = () => {
+            state.customPalette = pal;
+            el("clearCustomPalBtn").disabled = false;
+            vectorizeFile();
+          };
+          row.appendChild(b);
+        });
+      } catch (err) {
+        el("candRow").textContent = "Palette error: " + err.message;
+      } finally {
+        el("palBtn").disabled = false;
+      }
+    }
+
+    function setFile(file) {
+      if (!file) return;
+      state.file = file;
+      state.customPalette = null;
+      el("clearCustomPalBtn").disabled = true;
+      el("candRow").innerHTML = "";
+      state.lastFileName = file.name.replace(/\.[^.]+$/, "") + ".svg";
+      el("fileTitle").textContent = file.name;
+      el("fileSub").textContent = `${(file.size / 1024).toFixed(1)} KB — ready`;
+      if (state.rasterUrl) URL.revokeObjectURL(state.rasterUrl);
+      state.rasterUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        el("rasterDims").textContent = `${img.naturalWidth}×${img.naturalHeight} px`;
+      };
+      img.src = state.rasterUrl;
+      el("rasterLayer").innerHTML = "";
+      el("rasterLayer").appendChild(img);
+      el("runBtn").disabled = false;
+      el("palBtn").disabled = false;
+      resetView();
+      vectorizeFile();
+    }
+
+    const dz = el("dropzone");
+    const fi = el("fileInput");
+    dz.addEventListener("click", () => fi.click());
+    dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fi.click(); } });
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("dragover");
+      if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+    });
+    fi.addEventListener("change", () => { if (fi.files[0]) setFile(fi.files[0]); });
+
+    el("runBtn").addEventListener("click", vectorizeFile);
+    el("palBtn").addEventListener("click", loadPaletteCandidates);
+    el("clearCustomPalBtn").addEventListener("click", () => {
+      state.customPalette = null;
+      el("clearCustomPalBtn").disabled = true;
+      vectorizeFile();
+    });
+    el("downloadBtn").addEventListener("click", () => {
+      if (!state.lastSvg) return;
+      const blob = new Blob([state.lastSvg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = state.lastFileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    el("themeBtn").addEventListener("click", () => {
+      const root = document.documentElement;
+      const cur = root.getAttribute("data-theme");
+      root.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+    });
+    el("bgModeBtn").addEventListener("click", () => {
+      const prev = state.bgModes[state.bgIdx];
+      state.bgIdx = (state.bgIdx + 1) % state.bgModes.length;
+      const next = state.bgModes[state.bgIdx];
+      [el("rasterVp"), el("svgVp")].forEach((v) => {
+        if (prev) v.classList.remove(prev);
+        if (next) v.classList.add(next);
+      });
+      el("bgModeBtn").textContent = "Canvas BG: " + state.bgLabels[state.bgIdx];
+    });
+    el("zoomInBtn").addEventListener("click", () => { state.scale = Math.min(24, state.scale * 1.25); applyTransform(); });
+    el("zoomOutBtn").addEventListener("click", () => { state.scale = Math.max(0.2, state.scale / 1.25); applyTransform(); });
+    el("zoomResetBtn").addEventListener("click", resetView);
+
+    [["overlapRange", "overlapVal"], ["roundnessRange", "roundnessVal"], ["tolRange", "tolVal"]].forEach(([r, v]) => {
+      el(r).addEventListener("input", () => { el(v).textContent = el(r).value; });
+    });
+
+    function applyPreset(p) {
+      el("modelSel").value = p.model;
+      el("algoSel").value = p.algo;
+      el("overlapRange").value = p.overlap;
+      el("overlapVal").textContent = p.overlap;
+      el("tolRange").value = p.tol;
+      el("tolVal").textContent = p.tol;
+      el("minAreaNum").value = p.minArea;
+      el("deAaSel").value = p.deAa;
+      el("noiseSel").value = p.noise;
+      el("gradChk").checked = p.grad;
+      el("mrfChk").checked = p.mrf;
+      if (state.file) vectorizeFile();
+    }
+    el("presetClipart").addEventListener("click", () => applyPreset({ model: "clipart", algo: "overlap", overlap: 2, tol: 18, minArea: 5, deAa: "smart", noise: "off", grad: false, mrf: true }));
+    el("presetGradient").addEventListener("click", () => applyPreset({ model: "photo", algo: "overlap", overlap: 2, tol: 22, minArea: 4, deAa: "off", noise: "off", grad: true, mrf: true }));
+    el("presetPhoto").addEventListener("click", () => applyPreset({ model: "photo", algo: "overlap", overlap: 2, tol: 8, minArea: 4, deAa: "off", noise: "off", grad: false, mrf: true }));
+    el("presetLine").addEventListener("click", () => applyPreset({ model: "drawing", algo: "overlap", overlap: 3, tol: 20, minArea: 5, deAa: "smart", noise: "off", grad: false, mrf: true }));
+
+    document.querySelectorAll("aside select, aside input").forEach((inp) => {
+      inp.addEventListener("change", () => { if (state.file) vectorizeFile(); });
+    });
+
+    bindViewport(el("rasterVp"));
+    bindViewport(el("svgVp"));
+    checkHealth();
+  </script>
+</body>
+</html>

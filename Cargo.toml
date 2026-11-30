@@ -1,0 +1,27 @@
+[workspace]
+members = [
+    "crates/vector-core",
+    "crates/vector-cli",
+    "crates/vector-api",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/dqev/rustorizer"
+
+[workspace.dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp", "gif"] }
+rayon = "1.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+clap = { version = "4.5", features = ["derive"] }
+axum = { version = "0.8", features = ["multipart"] }
+tokio = { version = "1.42", features = ["full"] }
+tower-http = { version = "0.6", features = ["cors", "limit", "trace"] }
+base64 = "0.22"
+resvg = "0.45"
+tiny-skia = "0.11"
