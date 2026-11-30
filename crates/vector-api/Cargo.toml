@@ -14,3 +14,4 @@ tower-http.workspace = true
 
 [dev-dependencies]
 tower = "0.5"
+image.workspace = true

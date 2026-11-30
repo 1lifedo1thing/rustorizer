@@ -47,10 +47,21 @@ async fn health_and_json_vectorize_endpoints_work() {
     let png_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../..")
         .join("site/input/1hp2XxaKktBaRC/XuWNp1I0zha0oWUeaMhNOqUtLGX.png");
-    if !png_path.exists() {
-        return;
-    }
-    let png_bytes = std::fs::read(&png_path).unwrap();
+    let (png_bytes, expected_vb) = if png_path.exists() {
+        (std::fs::read(&png_path).unwrap(), "0 0 2580 2700")
+    } else {
+        let mut img = image::RgbaImage::from_pixel(32, 32, image::Rgba([255, 255, 255, 255]));
+        for y in 8..24 {
+            for x in 8..24 {
+                img.put_pixel(x, y, image::Rgba([20, 90, 220, 255]));
+            }
+        }
+        let mut buf = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+            .unwrap();
+        (buf, "0 0 320 320")
+    };
     let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
     let payload = format!(
         r#"{{"image_base64":"{}","options":{{"algorithm":"overlap","format":"svg"}}}}"#,
@@ -69,7 +80,7 @@ async fn health_and_json_vectorize_endpoints_work() {
     .await;
     assert_eq!(status, StatusCode::OK, "{svg_body}");
     assert!(svg_body.contains("<svg"), "{svg_body}");
-    assert!(svg_body.contains("0 0 2580 2700"));
+    assert!(svg_body.contains(expected_vb), "{svg_body}");
 
     let pal_payload = format!(r#"{{"image_base64":"{}","counts":[2,4]}}"#, b64);
     let (p_status, pal_body) = call_app(
