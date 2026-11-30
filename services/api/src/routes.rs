@@ -20,6 +20,179 @@ pub async fn studio_page() -> Html<&'static str> {
     Html(include_str!("../../../web/studio.html"))
 }
 
+pub async fn saans_font() -> Response {
+    static FONT: &[u8] = include_bytes!("../../../web/font/SaansVariable.woff2");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "font/woff2"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        FONT,
+    )
+        .into_response()
+}
+
+pub async fn logo_svg() -> Response {
+    static LOGO: &[u8] = include_bytes!("../../../web/logo/logo.svg");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        LOGO,
+    )
+        .into_response()
+}
+
+pub async fn og_image() -> Response {
+    static OG: &[u8] = include_bytes!("../../../web/logo/og.png");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        OG,
+    )
+        .into_response()
+}
+
+pub async fn favicon_ico() -> Response {
+    static ICO: &[u8] = include_bytes!("../../../web/logo/favicon.ico");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/x-icon"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        ICO,
+    )
+        .into_response()
+}
+
+pub async fn favicon_svg() -> Response {
+    static SVG: &[u8] = include_bytes!("../../../web/logo/favicon.svg");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        SVG,
+    )
+        .into_response()
+}
+
+pub async fn favicon_16() -> Response {
+    static PNG: &[u8] = include_bytes!("../../../web/logo/favicon-16x16.png");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        PNG,
+    )
+        .into_response()
+}
+
+pub async fn favicon_32() -> Response {
+    static PNG: &[u8] = include_bytes!("../../../web/logo/favicon-32x32.png");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        PNG,
+    )
+        .into_response()
+}
+
+pub async fn favicon_48() -> Response {
+    static PNG: &[u8] = include_bytes!("../../../web/logo/favicon-48x48.png");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        PNG,
+    )
+        .into_response()
+}
+
+pub async fn apple_touch_icon() -> Response {
+    static PNG: &[u8] = include_bytes!("../../../web/logo/apple-touch-icon.png");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        PNG,
+    )
+        .into_response()
+}
+
+pub async fn android_chrome_192() -> Response {
+    static PNG: &[u8] = include_bytes!("../../../web/logo/android-chrome-192x192.png");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        PNG,
+    )
+        .into_response()
+}
+
+pub async fn android_chrome_512() -> Response {
+    static PNG: &[u8] = include_bytes!("../../../web/logo/android-chrome-512x512.png");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        PNG,
+    )
+        .into_response()
+}
+
+pub async fn robots_txt() -> Response {
+    static ROBOTS: &[u8] = include_bytes!("../../../web/robots.txt");
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        ROBOTS,
+    )
+        .into_response()
+}
+
+pub async fn sitemap_xml() -> Response {
+    static SITEMAP: &[u8] = include_bytes!("../../../web/sitemap.xml");
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/xml; charset=utf-8")],
+        SITEMAP,
+    )
+        .into_response()
+}
+
+pub async fn webmanifest() -> Response {
+    static MANIFEST: &[u8] = include_bytes!("../../../web/site.webmanifest");
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/manifest+json")],
+        MANIFEST,
+    )
+        .into_response()
+}
+
 pub async fn health() -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",

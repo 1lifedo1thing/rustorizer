@@ -7,6 +7,13 @@
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <title>Rustorizer - PNG to SVG Workbench</title>
   <style>
+    @font-face {
+      font-family: "Saans";
+      src: url("font/SaansVariable.woff2") format("woff2");
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: swap;
+    }
     :root {
       --bg: #ffffff;
       --surface-1: #efefef;
@@ -45,8 +52,10 @@
       color: var(--text);
       margin: 0;
       min-height: 100%;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: "Saans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 14px;
+      font-weight: 440;
+      font-variation-settings: "wght" 440;
       line-height: 1.55;
       overscroll-behavior: none;
     }
@@ -80,7 +89,8 @@
     }
     .brand h1 {
       font-size: 20px;
-      font-weight: 600;
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
       letter-spacing: -0.02em;
       margin: 0;
     }

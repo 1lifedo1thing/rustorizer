@@ -1,34 +1,27 @@
-# Rustorizer
+<p align="center">
+  <img src="web/logo/wordmark.svg" alt="Rustorizer" width="320" />
+</p>
 
-Open-source (MIT) raster-to-SVG vectorizer written in Rust, with a CLI tool, HTTP API service, and browser workbench.
+Turn images into clean, editable SVG files.
 
-## Project Structure
+Rustorizer is written in Rust. You can use it from the terminal, in your browser, or as an HTTP API. The same input and settings are designed to give the same output (it is deterministic).
 
-The repository splits core vector math, runtime services, and static web assets cleanly:
+**Input:** PNG, JPEG, WebP, BMP, GIF  
+**Output:** SVG
 
-```text
-rustorizer/
-  engine/               Core Rust library (vector-core)
-    src/pipeline/       Color quantization, MRF denoising, preprocessing, config
-    src/geometry/       Topology, smoothing, curve fitting, circles, centerlines
-    src/render/         Layer stacking, gradient meshes, SVG output
-    tests/              Core integration and benchmark tests
-  services/
-    api/                Axum HTTP service (vector-api)
-      src/models.rs     JSON and option request/response types
-      src/routes.rs     /, /studio, /health, and /v1/* route handlers
-    cli/                CLI & benchmark tool (rustorizer, vector-cli)
-  web/                  Static website & workbench UI (zero build step)
-    index.html          Project website
-    studio.html         Interactive PNG-to-SVG studio
-  docs/                 Architecture notes
-```
+## Contents
 
----
+- [Install](#install)
+- [Command line](#command-line)
+- [Browser app](#browser-app)
+- [Self-hosting](#self-hosting)
+- [HTTP API](#http-api)
+- [How it works](#how-it-works)
+- [Project layout](#project-layout)
 
-## Quick Setup
+## Install
 
-Requirements: [Rust / Cargo](https://rustup.rs) (or Docker for containerized self-hosting).
+You need [Rust and Cargo](https://rustup.rs).
 
 ```bash
 git clone https://github.com/dqev/rustorizer.git
@@ -36,68 +29,110 @@ cd rustorizer
 ./setup.sh
 ```
 
-`setup.sh` builds release binaries and installs `rustorizer` into Cargo's bin directory (`~/.cargo/bin`).
+This builds the project and installs the `rustorizer` command into `~/.cargo/bin`.
 
-Optional flags:
-- `./setup.sh --test`: run all workspace tests and the benchmark suite
-- `./setup.sh --ui`: build, install, and start the web server on `127.0.0.1:8080`
-- `./setup.sh --no-install`: compile binaries in `./target/release/` without running `cargo install`
-
----
-
-## Simple CLI Commands
+Then convert your first image (replace `logo.png` with your file):
 
 ```bash
-# Convert PNG/JPEG/WebP/BMP/GIF directly to <name>.svg
 rustorizer logo.png
+```
 
-# Pick an output path
-rustorizer logo.png clean.svg
+The result is saved as `logo.svg`.
 
-# Studio presets (clipart, gradient, photo, line)
-rustorizer icon.png --preset gradient
-rustorizer photo.jpg --preset photo
-rustorizer sketch.png --preset line
+### Setup options
 
-# Extra flags
-rustorizer sprite.png --remove-background
-rustorizer icon.png --algorithm no-overlap
-rustorizer shape.png --debug-xray
+| Command | What it does |
+| --- | --- |
+| `./setup.sh` | Build and install |
+| `./setup.sh --test` | Run all tests and benchmarks |
+| `./setup.sh --ui` | Build, install, and start the web app at `127.0.0.1:8080` |
+| `./setup.sh --no-install` | Build only |
 
-# Start website (/) and workbench (/studio)
+If you use `--no-install`, run `./target/release/rustorizer` instead of `rustorizer`.
+
+## Command line
+
+### Basic use
+
+```bash
+rustorizer logo.png              # saves logo.svg
+rustorizer logo.png clean.svg    # saves clean.svg
+```
+
+### Presets
+
+Pick the preset that matches your image.
+
+| Preset | Command |
+| --- | --- |
+| Clipart | `rustorizer icon.png --preset clipart` |
+| Gradient | `rustorizer icon.png --preset gradient` |
+| Photo | `rustorizer photo.jpg --preset photo` |
+| Line art | `rustorizer sketch.png --preset line` |
+
+### Other options
+
+| Task | Command |
+| --- | --- |
+| Remove the background | `rustorizer sprite.png --remove-background` |
+| Use the no-overlap algorithm | `rustorizer icon.png --algorithm no-overlap` |
+| Debug with X-ray mode | `rustorizer shape.png --debug-xray` |
+
+## Browser app
+
+Start the local web server:
+
+```bash
 rustorizer ui
 ```
 
-If you used `--no-install`, replace `rustorizer` with `./target/release/rustorizer`.
+Then open:
 
----
+- Website: <http://127.0.0.1:8080>
+- Studio (convert images in the browser): <http://127.0.0.1:8080/studio>
 
-## Self-Host Your Own Service
+## Self-hosting
 
-### Option 1: Docker / Docker Compose
+### With Docker
+
+Run this inside the cloned `rustorizer` folder:
 
 ```bash
 docker compose up -d --build
 ```
 
-Open `http://localhost:8080` for the website, or `http://localhost:8080/studio` for the interactive workbench. Change the host port with `RUSTORIZER_PORT=3000 docker compose up -d`.
+Open <http://localhost:8080>.
 
-### Option 2: Bare Binary / VPS / Cloud Platform
+To use a different port, such as 3000:
+
+```bash
+RUSTORIZER_PORT=3000 docker compose up -d
+```
+
+### Without Docker
+
+Build and run the API server:
 
 ```bash
 cargo build --release --workspace
 VECTOR_API_BIND=0.0.0.0:8080 ./target/release/vector-api
 ```
 
-Or via the CLI:
+Or, if you installed the command line tool:
 
 ```bash
 rustorizer ui --host 0.0.0.0 --port 8080
 ```
 
-`vector-api` checks `VECTOR_API_BIND`, then `PORT` (`0.0.0.0:$PORT`), and defaults to `127.0.0.1:8080`.
+`vector-api` chooses its address in this order:
 
-Reverse proxy example (Caddy):
+1. `VECTOR_API_BIND`
+2. `PORT` (listens on `0.0.0.0:$PORT`)
+3. `127.0.0.1:8080` (default)
+
+### Custom domain
+
+Example `Caddyfile` for [Caddy](https://caddyserver.com) as a reverse proxy:
 
 ```caddyfile
 vector.yourdomain.com {
@@ -105,30 +140,88 @@ vector.yourdomain.com {
 }
 ```
 
----
+## HTTP API
 
-## HTTP API Reference
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | Website |
+| `GET` | `/studio` | Browser app |
+| `GET` | `/health` | Health check |
+| `POST` | `/v1/vectorize` | Convert an uploaded file |
+| `POST` | `/v1/vectorize/json` | Convert a base64 image |
+| `POST` | `/v1/palettes` | Get color palette suggestions |
 
-Max upload / JSON body size: 20 MB (CORS enabled).
+The upload and JSON body limit is 20 MB. CORS is enabled.
 
-- `GET /`: project website (`web/index.html`)
-- `GET /studio`: interactive PNG-to-SVG workbench (`web/studio.html`)
-- `GET /health`: health check (`{"status":"ok","version":"0.1.0"}`)
-- `POST /v1/vectorize`: `multipart/form-data` (`file` and optional `options` JSON)
-- `POST /v1/vectorize/json`: JSON body:
-  ```json
-  {
-    "image_base64": "<base64 or data URI>",
-    "options": {
-      "algorithm": "overlap",
-      "format": "svg"
-    }
+### Health check
+
+```bash
+curl http://127.0.0.1:8080/health
+```
+
+```json
+{"status":"ok","version":"0.1.0"}
+```
+
+### Convert a file
+
+Send `multipart/form-data` with a `file` field. The `options` field (JSON) is optional.
+
+```bash
+curl http://127.0.0.1:8080/v1/vectorize \
+  -F "file=@logo.png" \
+  -F 'options={"algorithm":"overlap","format":"svg"}'
+```
+
+### Convert a base64 image
+
+`POST /v1/vectorize/json`
+
+```json
+{
+  "image_base64": "<base64 or data URI>",
+  "options": {
+    "algorithm": "overlap",
+    "format": "svg"
   }
-  ```
-- `POST /v1/palettes`: palette suggestions (`{"image_base64":"...","counts":[4,8,12]}`)
+}
+```
 
----
+### Get color palettes
+
+`POST /v1/palettes`
+
+```json
+{
+  "image_base64": "<base64 or data URI>",
+  "counts": [4, 8, 12]
+}
+```
+
+## How it works
+
+- **Traces the actual pixels.** It does not use generative AI to guess shapes.
+- **Avoids hairline gaps.** Neighboring colors share the same boundary points.
+- **Cleans up soft edges.** Anti-aliased pixels are resolved using a Markov random field (MRF).
+- **Keeps gradients smooth.** It detects gradual color changes and rebuilds them as SVG gradients, using masks and blur for multi-color shading.
+- **Uses simple shapes.** Round shapes can become a single `<circle>`, and triangles and rectangles snap to straight lines.
+
+## Project layout
+
+```text
+rustorizer/
+  engine/          Core library (vector-core)
+    src/pipeline/  Color reduction, denoising, preprocessing, config
+    src/geometry/  Topology, smoothing, curve and circle fitting, centerlines
+    src/render/    Layers, gradient meshes, SVG output
+    tests/         Integration and benchmark tests
+  services/
+    api/           HTTP API (vector-api, built with Axum)
+    cli/           Command line and benchmark tool
+  web/             Website and Studio (no build step)
+  docs/            Architecture notes
+```
 
 ## License
 
-MIT License. See [LICENSE](LICENSE).
+[MIT](LICENSE)

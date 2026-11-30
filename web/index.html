@@ -1,420 +1,783 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
+
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-  <title>Rustorizer - Open-source raster to SVG vectorizer</title>
-  <style>
-    :root {
-      --bg: #ffffff;
-      --surface-1: #efefef;
-      --surface-2: #e8e8e8;
-      --surface-3: #e5e5e5;
-      --text: #000000;
-      --text-alt: #5f5f5f;
-      --text-muted: #8a8a8a;
-      color-scheme: light;
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- Primary SEO -->
+    <title>Rustorizer - PNG to SVG Vectorizer, Open Source Rust</title>
+    <meta name="description" content="Convert PNG, JPEG, and WebP images to clean SVG files. Rustorizer is an open-source raster-to-SVG vectorizer written in Rust. True circles, sharp lines, smooth gradients. No AI guesswork. Run locally or self-host." />
+    <meta name="keywords" content="png to svg, image to svg, vectorizer, raster to svg, svg converter, open source vectorizer, rust svg, svg generator" />
+    <link rel="canonical" href="https://rustorizer.devc.in/" />
+    <meta name="robots" content="index, follow" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://rustorizer.devc.in/" />
+    <meta property="og:site_name" content="Rustorizer" />
+    <meta property="og:title" content="Rustorizer - PNG to SVG Vectorizer" />
+    <meta property="og:description" content="Open-source raster-to-SVG vectorizer in Rust. Converts PNG, JPEG, and WebP to clean SVG with true circles, crisp lines, and smooth gradients. No AI, no cloud, no guesswork." />
+    <meta property="og:image" content="https://rustorizer.devc.in/logo/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Rustorizer - PNG to SVG vectorizer" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Rustorizer - PNG to SVG Vectorizer" />
+    <meta name="twitter:description" content="Open-source raster-to-SVG vectorizer in Rust. True circles, sharp lines, smooth gradients. Run locally or self-host." />
+    <meta name="twitter:image" content="https://rustorizer.devc.in/logo/og.png" />
+
+    <!-- Favicon & manifest -->
+    <link rel="icon" type="image/x-icon" href="./logo/favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="./logo/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="16x16" href="./logo/favicon-16x16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./logo/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="./logo/favicon-48x48.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./logo/apple-touch-icon.png" />
+    <link rel="manifest" href="./site.webmanifest" />
+    <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a1a1a" media="(prefers-color-scheme: dark)" />
+
+    <!-- JSON-LD structured data -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Rustorizer",
+      "url": "https://rustorizer.devc.in/",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "macOS, Linux, Windows",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "license": "https://opensource.org/licenses/MIT",
+      "codeRepository": "https://github.com/dqev/rustorizer",
+      "description": "Open-source raster-to-SVG vectorizer written in Rust. Converts PNG, JPEG, and WebP images to clean SVG files with true circles, crisp lines, and smooth gradients.",
+      "keywords": "svg, vectorizer, png to svg, raster to vector, rust, open source",
+      "softwareVersion": "0.1.0"
     }
-    @media (prefers-color-scheme: dark) {
-      :root:not([data-theme="light"]) {
-        --bg: #000000;
-        --surface-1: #121212;
-        --surface-2: #181818;
-        --surface-3: #1f1f1f;
-        --text: #ffffff;
-        --text-alt: #efefef;
-        --text-muted: #8a8a8a;
-        color-scheme: dark;
-      }
-    }
-    :root[data-theme="dark"] {
-      --bg: #000000;
-      --surface-1: #121212;
-      --surface-2: #181818;
-      --surface-3: #1f1f1f;
-      --text: #ffffff;
-      --text-alt: #efefef;
-      --text-muted: #8a8a8a;
-      color-scheme: dark;
-    }
-    * { box-sizing: border-box; }
-    html {
-      min-height: 100%;
-      min-height: 100dvh;
-      scroll-behavior: smooth;
-      background: var(--bg);
-      color: var(--text);
-      overscroll-behavior: none;
-    }
-    body {
-      min-height: 100%;
-      min-height: 100dvh;
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      font-size: 16px;
-      line-height: 1.6;
-      overscroll-behavior: none;
-    }
-    :focus-visible {
-      outline: 2px solid var(--text);
-      outline-offset: 2px;
-    }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation: none !important; transition: none !important; }
-      html { scroll-behavior: auto; }
-    }
-    a { color: inherit; text-decoration: none; }
-    .container {
-      width: 100%;
-      max-width: 1280px;
-      margin-inline: auto;
-      padding-inline: clamp(20px, 4vw, 48px);
-    }
-    header {
-      background: var(--bg);
-      padding-block: 20px;
-    }
-    .nav {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      flex-wrap: wrap;
-    }
-    .brand {
-      font-size: 18px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 24px;
-      color: var(--text-alt);
-      font-size: 14px;
-    }
-    .nav-links a:hover { color: var(--text); }
-    .nav-actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 9px 18px;
-      border: 0;
-      border-radius: 9999px;
-      font: 500 14px/1 inherit;
-      cursor: pointer;
-      transition: background-color .2s ease, opacity .2s ease;
-    }
-    .btn-primary { background: var(--text); color: var(--bg); }
-    .btn-primary:hover { opacity: .88; }
-    .btn-secondary { background: var(--surface-1); color: var(--text); }
-    .btn-secondary:hover { background: var(--surface-3); }
-    .btn-hero { padding: 12px 22px; }
-    main section {
-      padding-block: clamp(48px, 8vw, 96px);
-    }
-    .hero {
-      padding-top: clamp(40px, 8vw, 88px);
-    }
-    h1 {
-      font-size: clamp(2.1rem, 5vw, 3.6rem);
-      font-weight: 600;
-      line-height: 1.08;
-      letter-spacing: -0.02em;
-      max-width: 15ch;
-      margin: 0 0 20px 0;
-    }
-    .alt { color: var(--text-alt); }
-    .lead {
-      max-width: 58ch;
-      color: var(--text-alt);
-      font-size: clamp(1rem, 1.4vw, 1.125rem);
-      margin: 0 0 28px 0;
-    }
-    .hero-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-    h2 {
-      font-size: clamp(1.4rem, 2.5vw, 2rem);
-      font-weight: 600;
-      letter-spacing: -0.02em;
-      margin: 0 0 12px 0;
-    }
-    .section-sub {
-      color: var(--text-alt);
-      max-width: 60ch;
-      margin: 0 0 32px 0;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 16px;
-    }
-    @media (min-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
-    @media (min-width: 1024px) { .grid { grid-template-columns: repeat(3, 1fr); gap: 20px; } }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 16px;
-    }
-    @media (min-width: 820px) { .grid-2 { grid-template-columns: repeat(2, 1fr); gap: 20px; } }
-    .card {
-      background: var(--surface-1);
-      border-radius: 14px;
-      padding: 24px;
-      transition: background-color .2s ease;
-    }
-    .card:hover { background: var(--surface-2); }
-    .card h3 {
-      font-size: 16px;
-      font-weight: 600;
-      margin: 0 0 8px 0;
-    }
-    .card p {
-      color: var(--text-alt);
-      font-size: 14px;
-      margin: 0;
-      max-width: 60ch;
-    }
-    .preview-box {
-      background: var(--surface-2);
-      border-radius: 10px;
-      height: 150px;
-      display: grid;
-      place-items: center;
-      margin-bottom: 16px;
-    }
-    .code-wrap {
-      background: var(--surface-2);
-      border-radius: 10px;
-      padding: 14px 16px;
-      margin-top: 14px;
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    pre {
-      margin: 0;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 13px;
-      line-height: 1.5;
-      color: var(--text);
-      overflow-x: auto;
-      white-space: pre;
-    }
-    .copy-btn {
-      flex-shrink: 0;
-      padding: 7px 12px;
-      font-size: 12px;
-    }
-    .meta-line {
-      margin-top: 12px;
-      font-size: 13px;
-      color: var(--text-muted);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    }
-    footer {
-      background: var(--bg);
-      padding-block: 48px 56px;
-      color: var(--text-alt);
-      font-size: 14px;
-    }
-    .foot-row {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 16px;
-    }
-    @media (max-width: 640px) {
-      .nav-links { display: none; }
-    }
-  </style>
+    </script>
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('theme');
+                if (saved === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { }
+        })();
+    </script>
+    <style>
+        :root {
+            --bg: #fafafa;
+            --text: #111111;
+            --text-muted: #575757;
+            --btn-secondary-bg: #eeeeee;
+            --btn-secondary-text: #111111;
+            --toggle-bg: #ececec;
+            --toggle-thumb: #ffffff;
+            --toggle-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+            --toggle-active-icon: #111111;
+            --toggle-inactive-icon: #8c8c8c;
+            --card-bg: #f2f2f2;
+            --stage-panel: #ffffff;
+            --stage-bar: #e3e3e6;
+            --stage-bar-soft: #ebebee;
+            --stage-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.09);
+        }
+
+        [data-theme="dark"] {
+            --bg: #1a1a1a;
+            --text: #f2f2f2e6;
+            --text-muted: rgba(242, 242, 242, 0.56);
+            --btn-secondary-bg: #2a2a2a;
+            --btn-secondary-text: #f2f2f2e6;
+            --toggle-bg: #242424;
+            --toggle-thumb: #3c3c3c;
+            --toggle-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+            --toggle-active-icon: #f2f2f2e6;
+            --toggle-inactive-icon: #737373;
+            --card-bg: #232323;
+            --stage-panel: #1e1e1e;
+            --stage-bar: #343438;
+            --stage-bar-soft: #2b2b2f;
+            --stage-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.45);
+        }
+
+        @font-face {
+            font-family: 'Saans';
+            src: url('./font/SaansVariable.woff2') format('woff2');
+            font-weight: 100 900;
+            font-style: normal;
+            font-display: swap;
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html,
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Saans', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-weight: 440;
+            font-variation-settings: "wght" 440;
+            font-size: 15px;
+            line-height: 21px;
+            letter-spacing: -0.01em;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            transition: background-color 0.2s ease, color 0.2s ease;
+        }
+
+        strong,
+        .bold {
+            font-weight: 630;
+            font-variation-settings: "wght" 630;
+        }
+
+        body {
+            min-height: 100dvh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 48px 24px;
+        }
+
+        main {
+            width: 100%;
+            max-width: 600px;
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 24px 16px;
+            }
+
+            main {
+                padding: 8px;
+            }
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 32px;
+        }
+
+        .brand-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-logo {
+            width: 38px;
+            height: 38px;
+            color: var(--text);
+            flex-shrink: 0;
+            display: block;
+        }
+
+        .brand-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .brand-name {
+            font-size: 15px;
+            line-height: 18px;
+            color: var(--text);
+            font-weight: 630;
+            font-variation-settings: "wght" 630;
+        }
+
+        .brand-url {
+            font-size: 14.5px;
+            line-height: 18px;
+            color: var(--text-muted);
+            text-decoration: none;
+            transition: color 0.15s ease;
+        }
+
+        .brand-url:hover {
+            color: var(--text);
+        }
+
+        .theme-toggle {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            padding: 2px;
+            border-radius: 9999px;
+            background-color: var(--toggle-bg);
+            border: 0;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: background-color 0.2s ease;
+        }
+
+        .theme-thumb {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background-color: var(--toggle-thumb);
+            box-shadow: var(--toggle-thumb-shadow);
+            transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+            pointer-events: none;
+        }
+
+        [data-theme="dark"] .theme-thumb {
+            transform: translateX(24px);
+        }
+
+        .theme-option {
+            position: relative;
+            z-index: 1;
+            width: 24px;
+            height: 24px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--toggle-inactive-icon);
+            transition: color 0.2s ease;
+        }
+
+        html:not([data-theme="dark"]) .theme-option-light,
+        [data-theme="dark"] .theme-option-dark {
+            color: var(--toggle-active-icon);
+        }
+
+        .copy {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .actions {
+            margin-top: 22px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 32px;
+            padding: 0 16px;
+            border-radius: 9999px;
+            font-family: inherit;
+            font-size: 14.5px;
+            line-height: 1;
+            font-weight: 440;
+            font-variation-settings: "wght" 440;
+            text-decoration: none;
+            cursor: pointer;
+            border: 0;
+            transition: opacity 0.15s ease, background-color 0.2s ease, color 0.2s ease;
+        }
+
+        .btn:hover {
+            opacity: 0.9;
+        }
+
+        .btn-primary {
+            background-color: #2563eb;
+            color: #ffffff;
+            font-weight: 630;
+            font-variation-settings: "wght" 630;
+        }
+
+        .btn-secondary {
+            background-color: var(--btn-secondary-bg);
+            color: var(--btn-secondary-text);
+        }
+
+        /* Hero Stageshow Stage (placed directly in hero rhythm, zero borders) */
+        .hero-stage {
+            margin-top: 26px;
+        }
+
+        .ss-stage {
+            position: relative;
+            background: var(--card-bg);
+            border-radius: 14px;
+            height: 286px;
+            overflow: hidden;
+        }
+
+        .fc-mask {
+            position: relative;
+            height: 100%;
+            padding: 18px 20px 0;
+            -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 99%);
+            mask-image: linear-gradient(to bottom, #000 72%, transparent 99%);
+        }
+
+        .ss-win {
+            background: var(--stage-panel);
+            border-radius: 12px 12px 0 0;
+            box-shadow: var(--stage-shadow);
+            height: 292px;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .ss-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        .ss-tabs {
+            display: flex;
+            gap: 4px;
+        }
+
+        .ss-tab {
+            font-size: 11.5px;
+            line-height: 1;
+            padding: 6px 10px;
+            border-radius: 9999px;
+            color: var(--text-muted);
+            transition: background-color 0.2s ease, color 0.2s ease;
+        }
+
+        .ss-tab.active {
+            background: var(--card-bg);
+            color: var(--text);
+            font-weight: 630;
+            font-variation-settings: "wght" 630;
+        }
+
+        .ss-xray-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 10px;
+            border-radius: 9999px;
+            background: var(--card-bg);
+            font-size: 11.5px;
+            color: var(--text);
+        }
+
+        .ss-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #9ca3af;
+            transition: background-color 0.2s ease;
+        }
+
+        .ss-dot.on {
+            background: #16a34a;
+        }
+
+        .ss-panes {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            flex: 1;
+        }
+
+        .ss-pane {
+            background: var(--card-bg);
+            border-radius: 10px;
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .ss-pane-head {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .ss-art {
+            display: grid;
+            place-items: center;
+            height: 124px;
+        }
+
+        .ss-bar {
+            height: 6px;
+            border-radius: 9999px;
+            background: var(--stage-bar);
+        }
+
+        .ss-bar.soft {
+            height: 5px;
+            background: var(--stage-bar-soft);
+        }
+
+        .ss-xray-overlay {
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+
+        .ss-xray-overlay.visible {
+            opacity: 1;
+        }
+
+        .ss-sat {
+            position: absolute;
+            right: 12px;
+            bottom: 14px;
+            background: var(--stage-panel);
+            border-radius: 10px;
+            box-shadow: var(--stage-shadow);
+            padding: 8px 11px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 10.5px;
+            line-height: 1.4;
+            color: var(--text);
+            z-index: 4;
+        }
+
+        .ss-sat-stat {
+            color: #16a34a;
+            font-weight: 630;
+            font-variation-settings: "wght" 630;
+            margin-bottom: 2px;
+        }
+
+        .ss-cursor-pos {
+            position: absolute;
+            left: 96px;
+            top: 44px;
+            pointer-events: none;
+            z-index: 10;
+            transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .ss-cursor {
+            width: 16px;
+            height: 20px;
+            display: block;
+            transition: transform 0.14s ease;
+            filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.2));
+        }
+
+        .ss-cursor.clicking {
+            transform: scale(0.85);
+        }
+
+        @media (max-width: 560px) {
+            .ss-panes {
+                grid-template-columns: 1fr;
+            }
+
+            .ss-pane:first-child {
+                display: none;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+
+            *,
+            *::before,
+            *::after {
+                animation: none !important;
+                transition: none !important;
+            }
+        }
+    </style>
 </head>
+
 <body>
-  <header>
-    <div class="container nav">
-      <a class="brand" href="/">Rustorizer</a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="#features">Output</a>
-        <a href="#architecture">Architecture</a>
-        <a href="#host">Self-host</a>
-        <a href="https://github.com/dqev/rustorizer" target="_blank" rel="noopener">GitHub</a>
-      </nav>
-      <div class="nav-actions">
-        <button class="btn btn-secondary" id="themeBtn" type="button">Theme</button>
-        <a class="btn btn-primary" href="/studio">Open Studio</a>
-      </div>
-    </div>
-  </header>
+    <main>
+        <header class="brand">
+            <div class="brand-left">
+                <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" width="38" height="38" viewBox="0 0 128 128"
+                    fill="#81ACEC" aria-hidden="true">
+                    <path
+                        d="M64 14.93c3.36 0 7.46 1.22 13.21 8.95.26.35 11.23 14.75 11.23 22.72 0 10.28-8.51 13.17-24.44 13.17S39.56 56.88 39.56 46.6c0-7.97 10.97-22.37 11.23-22.72 5.75-7.73 9.85-8.95 13.21-8.95" />
+                    <circle cx="34.66" cy="88" r="24" fill-opacity=".50" />
+                    <path fill-opacity=".28"
+                        d="M85.31 64.09H96.1c11.05 0 18.53 7.48 18.53 18.52v10.8c0 11.05-7.48 18.53-18.53 18.53H85.31c-11.05 0-18.53-7.48-18.53-18.53v-10.8c0-11.04 7.48-18.52 18.53-18.52" />
+                </svg>
+                <div class="brand-meta">
+                    <div class="brand-name">Rustorizer</div>
+                    <a href="https://github.com/dqev/rustorizer" class="brand-url" target="_blank"
+                        rel="noopener noreferrer">github.com/dqev/rustorizer</a>
+                </div>
+            </div>
 
-  <main>
-    <section class="hero">
-      <div class="container">
-        <h1>Raster images to SVG, <span class="alt">with clean nodes.</span></h1>
-        <p class="lead">Rustorizer converts PNG, JPEG, and WebP artwork into compact, editable vector files. Run it as a CLI tool, a local web workbench, or your own hosted API.</p>
-        <div class="hero-actions">
-          <a class="btn btn-primary btn-hero" href="/studio">Open Studio Workbench</a>
-          <a class="btn btn-secondary btn-hero" href="#host">Quick Setup</a>
+            <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle dark theme"
+                aria-pressed="false">
+                <span class="theme-thumb" aria-hidden="true"></span>
+                <span class="theme-option theme-option-light" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="4"></circle>
+                        <path d="M12 2v2"></path>
+                        <path d="M12 20v2"></path>
+                        <path d="m4.93 4.93 1.41 1.41"></path>
+                        <path d="m17.66 17.66 1.41 1.41"></path>
+                        <path d="M2 12h2"></path>
+                        <path d="M20 12h2"></path>
+                        <path d="m6.34 17.66-1.41 1.41"></path>
+                        <path d="m19.07 4.93-1.41 1.41"></path>
+                    </svg>
+                </span>
+                <span class="theme-option theme-option-dark" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+                    </svg>
+                </span>
+            </button>
+        </header>
+
+        <div class="copy">
+            <p><span class="bold">Turn PNG, JPEG, and WebP images into clean SVGs.</span></p>
+            <p>An open-source Rust vectorizer that runs locally. It traces true circles, crisp lines, and smooth
+                gradients from your pixels instead of AI guesswork or flat color rings.</p>
         </div>
-      </div>
-    </section>
 
-    <section id="features">
-      <div class="container">
-        <h2>Built for clean paths</h2>
-        <p class="section-sub">Most tracers leave hundreds of extra Bezier curves on flat artwork. Rustorizer adapts output geometry to the shape.</p>
-        <div class="grid">
-          <article class="card">
-            <div class="preview-box" aria-hidden="true">
-              <svg width="180" height="100" viewBox="0 0 180 100">
-                <circle cx="52" cy="50" r="28" fill="#3a7afe"/>
-                <polygon points="128,22 158,76 98,76" fill="#fecb36"/>
-              </svg>
-            </div>
-            <h3>Primitive shape fitting</h3>
-            <p>Circles output a single circle element. Squares, rectangles, and triangles collapse noisy raster edges down to exact line vertices.</p>
-            <div class="meta-line">circle = 1 tag, triangle = 3 lines</div>
-          </article>
-
-          <article class="card">
-            <div class="preview-box" aria-hidden="true">
-              <svg width="180" height="100" viewBox="0 0 180 100">
-                <defs>
-                  <linearGradient id="demoGrad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stop-color="#ffbd3f"/>
-                    <stop offset="55%" stop-color="#e0437f"/>
-                    <stop offset="100%" stop-color="#580fbd"/>
-                  </linearGradient>
-                </defs>
-                <rect x="44" y="18" width="92" height="64" rx="22" fill="url(#demoGrad)"/>
-              </svg>
-            </div>
-            <h3>Gradient and soft shading</h3>
-            <p>Smooth icons fit linear gradients, alpha masks, and blurred highlight overlays instead of slicing gradients into jagged color bands.</p>
-            <div class="meta-line">--preset gradient</div>
-          </article>
-
-          <article class="card">
-            <div class="preview-box" aria-hidden="true">
-              <svg width="180" height="100" viewBox="0 0 180 100">
-                <path d="M30 70 C55 20, 95 20, 115 55 C130 80, 145 30, 155 30" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-                <circle cx="30" cy="70" r="4" fill="currentColor"/>
-                <circle cx="115" cy="55" r="4" fill="currentColor"/>
-                <circle cx="155" cy="30" r="4" fill="currentColor"/>
-              </svg>
-            </div>
-            <h3>Planar boundaries and curves</h3>
-            <p>Corridor smoothing, tangent-constrained cubic fitting, and shared boundaries prevent hairline gaps between touching colors.</p>
-            <div class="meta-line">--algorithm no-overlap</div>
-          </article>
+        <div class="actions">
+            <a href="https://github.com/dqev/rustorizer#readme" class="btn btn-primary" target="_blank"
+                rel="noopener noreferrer">Browse Docs</a>
+            <a href="https://github.com/dqev/rustorizer" class="btn btn-secondary" target="_blank"
+                rel="noopener noreferrer">GitHub</a>
         </div>
-      </div>
-    </section>
 
-    <section id="architecture">
-      <div class="container">
-        <h2>Project layout</h2>
-        <p class="section-sub">The repository separates the core vector engine from the HTTP microservice, CLI tool, and static web frontend.</p>
-        <div class="grid">
-          <article class="card">
-            <h3>engine/</h3>
-            <p>Pure Rust library (vector-core) grouped into three stages: pipeline (color, preprocess, quantize), geometry (topology, smooth, curve_fit, circle), and render (stack, svg).</p>
-            <div class="meta-line">engine/src/{pipeline,geometry,render}</div>
-          </article>
+        <section class="hero-stage" aria-label="Rustorizer preview">
+            <div class="ss-stage" id="heroStage">
+                <div class="fc-mask">
+                    <div class="ss-win">
+                        <div class="ss-top">
+                            <div class="ss-tabs">
+                                <span class="ss-tab active" id="tabShapes">Shapes</span>
+                                <span class="ss-tab" id="tabGrad">Gradient</span>
+                                <span class="ss-tab">Line</span>
+                            </div>
+                            <span class="ss-xray-pill" id="xrayChip">
+                                <span class="ss-dot on" id="xrayDot"></span>
+                                <span>X-Ray</span>
+                            </span>
+                        </div>
 
-          <article class="card">
-            <h3>services/api/</h3>
-            <p>Axum HTTP service (vector-api) exposing multipart and JSON endpoints, palette detection, health checks, and static pages.</p>
-            <div class="meta-line">POST /v1/vectorize, /v1/vectorize/json</div>
-          </article>
+                        <div class="ss-panes">
+                            <div class="ss-pane">
+                                <div class="ss-pane-head">
+                                    <span>Source</span>
+                                    <span id="srcName">triangle.jpeg</span>
+                                </div>
+                                <div class="ss-art">
+                                    <svg width="96" height="96" viewBox="0 0 100 100" aria-hidden="true">
+                                        <defs>
+                                            <linearGradient id="srcMiniGrad" x1="0" y1="0" x2="1" y2="1">
+                                                <stop offset="0%" stop-color="#ffbd3f" />
+                                                <stop offset="55%" stop-color="#e0437f" />
+                                                <stop offset="100%" stop-color="#580fbd" />
+                                            </linearGradient>
+                                        </defs>
+                                        <g id="srcTriGroup" style="transition:opacity 0.22s ease">
+                                            <rect x="8" y="8" width="84" height="84" rx="10" fill="#e5e5e8" />
+                                            <polygon points="50,20 82,76 18,76" fill="#fecb36" />
+                                        </g>
+                                        <g id="srcGradGroup" style="opacity:0;transition:opacity 0.22s ease">
+                                            <rect x="8" y="8" width="84" height="84" rx="10" fill="#e5e5e8" />
+                                            <rect x="20" y="20" width="60" height="60" rx="16"
+                                                fill="url(#srcMiniGrad)" />
+                                            <circle cx="34" cy="34" r="10" fill="#ffffff" opacity="0.22" />
+                                        </g>
+                                    </svg>
+                                </div>
+                                <div class="ss-bar soft" style="width: 58%"></div>
+                            </div>
 
-          <article class="card">
-            <h3>services/cli/ and web/</h3>
-            <p>Single CLI binary (rustorizer) for direct image conversion, presets, benchmarks, and starting the web workbench from web/.</p>
-            <div class="meta-line">rustorizer logo.png | rustorizer ui</div>
-          </article>
-        </div>
-      </div>
-    </section>
+                            <div class="ss-pane">
+                                <div class="ss-pane-head">
+                                    <span>SVG output</span>
+                                    <span id="outStat">10 segs</span>
+                                </div>
+                                <div class="ss-art">
+                                    <svg width="96" height="96" viewBox="0 0 100 100" id="svgOut" aria-hidden="true">
+                                        <defs>
+                                            <linearGradient id="miniGrad" x1="0" y1="0" x2="1" y2="1">
+                                                <stop offset="0%" stop-color="#ffbd3f" />
+                                                <stop offset="55%" stop-color="#e0437f" />
+                                                <stop offset="100%" stop-color="#580fbd" />
+                                            </linearGradient>
+                                        </defs>
+                                        <g id="triGroup" style="transition:opacity 0.22s ease">
+                                            <polygon points="50,20 82,76 18,76" fill="#fecb36" />
+                                            <g class="ss-xray-overlay visible" id="triNodes">
+                                                <polygon points="50,20 82,76 18,76" fill="none" stroke="#16a34a"
+                                                    stroke-width="1.4" />
+                                                <rect x="47" y="17" width="6" height="6" rx="1" fill="#7ce89d"
+                                                    stroke="#16a34a" stroke-width="1.2" />
+                                                <rect x="79" y="73" width="6" height="6" rx="1" fill="#7ce89d"
+                                                    stroke="#16a34a" stroke-width="1.2" />
+                                                <rect x="15" y="73" width="6" height="6" rx="1" fill="#7ce89d"
+                                                    stroke="#16a34a" stroke-width="1.2" />
+                                            </g>
+                                        </g>
+                                        <g id="gradGroup" style="opacity:0;transition:opacity 0.22s ease">
+                                            <rect x="20" y="20" width="60" height="60" rx="16" fill="url(#miniGrad)" />
+                                            <g class="ss-xray-overlay" id="gradNodes">
+                                                <rect x="17" y="17" width="6" height="6" rx="1" fill="#7ce89d"
+                                                    stroke="#16a34a" stroke-width="1.2" />
+                                                <rect x="77" y="17" width="6" height="6" rx="1" fill="#7ce89d"
+                                                    stroke="#16a34a" stroke-width="1.2" />
+                                                <rect x="77" y="77" width="6" height="6" rx="1" fill="#7ce89d"
+                                                    stroke="#16a34a" stroke-width="1.2" />
+                                                <rect x="17" y="77" width="6" height="6" rx="1" fill="#7ce89d"
+                                                    stroke="#16a34a" stroke-width="1.2" />
+                                            </g>
+                                        </g>
+                                    </svg>
+                                </div>
+                                <div class="ss-bar" style="width: 66%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
 
-    <section id="host">
-      <div class="container">
-        <h2>Run or host in minutes</h2>
-        <p class="section-sub">Install locally with Rust or host the HTTP API and workbench with Docker.</p>
-        <div class="grid-2">
-          <article class="card">
-            <h3>Local CLI and workbench</h3>
-            <p>Clone the repo and run setup.sh. Once installed, convert images from any directory or start the UI.</p>
-            <div class="code-wrap">
-              <pre id="cmdLocal">git clone https://github.com/dqev/rustorizer.git
-cd rustorizer
-./setup.sh
-rustorizer logo.png
-rustorizer ui</pre>
-              <button class="btn btn-secondary copy-btn" data-copy="cmdLocal" type="button">Copy</button>
+                <div class="ss-cursor-pos" id="ssCursorPos" aria-hidden="true">
+                    <svg class="ss-cursor" id="ssCursor" viewBox="0 0 20 24">
+                        <path d="M2 1.5L17.5 12.2L10.4 13.7L13.7 20.6L10.8 22L7.5 15L2 19.3V1.5Z" fill="#0a0a0b"
+                            stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round" />
+                    </svg>
+                </div>
+
+                <div class="ss-sat">
+                    <div class="ss-sat-stat" id="satStat">382 B</div>
+                    <div id="satSnippet">&lt;path d="M889 4390 l3766 0 -1888 -3252z"/&gt;</div>
+                </div>
             </div>
-          </article>
+        </section>
+    </main>
 
-          <article class="card">
-            <h3>Self-host with Docker</h3>
-            <p>Start the container on port 8080 and hit the HTML UI or POST /v1/vectorize directly from your app.</p>
-            <div class="code-wrap">
-              <pre id="cmdDocker">docker compose up -d --build
-curl -F file=@logo.png \
-  -F 'options={"format":"svg"}' \
-  http://localhost:8080/v1/vectorize -o logo.svg</pre>
-              <button class="btn btn-secondary copy-btn" data-copy="cmdDocker" type="button">Copy</button>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-  </main>
+    <script>
+        (function () {
+            var btn = document.getElementById('theme-toggle');
+            var root = document.documentElement;
 
-  <footer>
-    <div class="container foot-row">
-      <span>Rustorizer, MIT License</span>
-      <div class="nav-actions">
-        <a href="/studio">Studio</a>
-        <span>/</span>
-        <a href="/health">Health</a>
-        <span>/</span>
-        <a href="https://github.com/dqev/rustorizer" target="_blank" rel="noopener">GitHub</a>
-      </div>
-    </div>
-  </footer>
+            function syncState() {
+                var isDark = root.getAttribute('data-theme') === 'dark';
+                btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+            }
 
-  <script>
-    document.getElementById("themeBtn").addEventListener("click", () => {
-      const root = document.documentElement;
-      root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
-    });
+            syncState();
 
-    document.querySelectorAll(".copy-btn").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const target = document.getElementById(btn.getAttribute("data-copy"));
-        if (!target) return;
-        try {
-          await navigator.clipboard.writeText(target.textContent);
-          const orig = btn.textContent;
-          btn.textContent = "Copied";
-          setTimeout(() => { btn.textContent = orig; }, 1200);
-        } catch (_) {}
-      });
-    });
-  </script>
+            btn.addEventListener('click', function () {
+                var nextDark = root.getAttribute('data-theme') !== 'dark';
+                if (nextDark) {
+                    root.setAttribute('data-theme', 'dark');
+                } else {
+                    root.removeAttribute('data-theme');
+                }
+                try {
+                    localStorage.setItem('theme', nextDark ? 'dark' : 'light');
+                } catch (e) { }
+                syncState();
+            });
+
+            var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            var cursorPos = document.getElementById('ssCursorPos');
+            var cursor = document.getElementById('ssCursor');
+            var tabShapes = document.getElementById('tabShapes');
+            var tabGrad = document.getElementById('tabGrad');
+            var xrayChip = document.getElementById('xrayChip');
+            var xrayDot = document.getElementById('xrayDot');
+            var srcTriGroup = document.getElementById('srcTriGroup');
+            var srcGradGroup = document.getElementById('srcGradGroup');
+            var triGroup = document.getElementById('triGroup');
+            var gradGroup = document.getElementById('gradGroup');
+            var triNodes = document.getElementById('triNodes');
+            var gradNodes = document.getElementById('gradNodes');
+            var srcName = document.getElementById('srcName');
+            var outStat = document.getElementById('outStat');
+            var satStat = document.getElementById('satStat');
+            var satSnippet = document.getElementById('satSnippet');
+
+            function setScene(mode, xray) {
+                var isGrad = mode === 'gradient';
+                tabShapes.classList.toggle('active', !isGrad);
+                tabGrad.classList.toggle('active', isGrad);
+                srcTriGroup.style.opacity = isGrad ? '0' : '1';
+                srcGradGroup.style.opacity = isGrad ? '1' : '0';
+                triGroup.style.opacity = isGrad ? '0' : '1';
+                gradGroup.style.opacity = isGrad ? '1' : '0';
+                srcName.textContent = isGrad ? 'icon-30.png' : 'triangle.jpeg';
+                outStat.textContent = isGrad ? 'gradient mesh' : '10 segs';
+                satStat.textContent = isGrad ? 'mask + filter' : '382 B';
+                satSnippet.textContent = isGrad
+                    ? '<rect fill="url(#grad)"/>'
+                    : '<path d="M889 4390 l3766 0 -1888 -3252z"/>';
+                xrayDot.classList.toggle('on', xray);
+                triNodes.classList.toggle('visible', xray && !isGrad);
+                gradNodes.classList.toggle('visible', xray && isGrad);
+            }
+
+            function moveCursorTo(el) {
+                var stage = document.getElementById('heroStage').getBoundingClientRect();
+                var box = el.getBoundingClientRect();
+                if (!box.width || !stage.width) return;
+                var x = box.left - stage.left + box.width * 0.5;
+                var y = box.top - stage.top + box.height * 0.5;
+                cursorPos.style.transform = 'translate(' + Math.round(x - 96) + 'px,' + Math.round(y - 44) + 'px)';
+            }
+
+            function pulse() {
+                cursor.classList.add('clicking');
+                setTimeout(function () { cursor.classList.remove('clicking'); }, 150);
+            }
+
+            if (!reduceMotion) {
+                var step = 0;
+                var tick = function () {
+                    if (step === 0) {
+                        setScene('shapes', true);
+                        moveCursorTo(tabGrad);
+                    } else if (step === 1) {
+                        pulse();
+                        setScene('gradient', true);
+                    } else if (step === 2) {
+                        moveCursorTo(xrayChip);
+                    } else if (step === 3) {
+                        pulse();
+                        setScene('gradient', false);
+                    } else if (step === 4) {
+                        moveCursorTo(tabShapes);
+                    } else {
+                        pulse();
+                        setScene('shapes', true);
+                    }
+                    step = (step + 1) % 6;
+                };
+                setTimeout(function () {
+                    tick();
+                    setInterval(tick, 1400);
+                }, 800);
+            } else {
+                setScene('shapes', true);
+            }
+        })();
+    </script>
 </body>
+
 </html>

@@ -44,6 +44,17 @@ async fn health_and_json_vectorize_endpoints_work() {
     assert_eq!(studio_status, StatusCode::OK);
     assert!(studio_body.contains("Pipeline Settings"), "{studio_body}");
 
+    let font_res = call_app(
+        &mut app,
+        Request::builder()
+            .method("GET")
+            .uri("/font/SaansVariable.woff2")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(font_res.0, StatusCode::OK);
+
     let (status, body) = call_app(
         &mut app,
         Request::builder()
