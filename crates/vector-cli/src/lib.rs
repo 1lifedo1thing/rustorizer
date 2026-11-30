@@ -134,6 +134,10 @@ struct Args {
     #[arg(long, default_value_t = false)]
     ui: bool,
 
+    /// Host interface for `rustorizer ui` / `--ui` (use 0.0.0.0 to expose on LAN/server)
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+
     /// Port for `rustorizer ui` / `--ui` (default 8080)
     #[arg(long, default_value_t = 8080)]
     port: u16,
@@ -448,8 +452,8 @@ fn run_benchmark_suite() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn serve_ui(port: u16) -> Result<(), Box<dyn std::error::Error>> {
-    let bind = std::env::var("VECTOR_API_BIND").unwrap_or_else(|_| format!("127.0.0.1:{port}"));
+fn serve_ui(host: &str, port: u16) -> Result<(), Box<dyn std::error::Error>> {
+    let bind = std::env::var("VECTOR_API_BIND").unwrap_or_else(|_| format!("{host}:{port}"));
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(vector_api::serve(&bind))?;
     Ok(())
@@ -545,7 +549,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|p| p.to_str())
             .is_some_and(|s| matches!(s, "ui" | "serve"));
     if wants_ui {
-        return serve_ui(args.port);
+        return serve_ui(&args.host, args.port);
     }
 
     let raw_input = args.input.clone().or_else(|| args.input_pos.clone());

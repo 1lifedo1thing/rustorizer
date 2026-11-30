@@ -1,0 +1,4 @@
+/target/
+/.git/
+*.swp
+.DS_Store
