@@ -21,15 +21,44 @@ Rustorizer is written in Rust. You can use it from the terminal, in your browser
 
 ## Install
 
-You need [Rust and Cargo](https://rustup.rs).
+### Beginner install
+
+No Rust yet? No problem. This one command installs Rust if needed, builds Rustorizer, installs the
+`rustorizer` command, and adds it to your `PATH`.
 
 ```bash
 git clone https://github.com/dqev/rustorizer.git
 cd rustorizer
+./install.sh
+```
+
+Open a new terminal when it finishes, then start the app:
+
+```bash
+rustorizer ui
+```
+
+### Advanced setup
+
+You need [Rust and Cargo](https://rustup.rs).
+
+```bash
 ./setup.sh
 ```
 
-This builds the project and installs the `rustorizer` command into `~/.cargo/bin`.
+This builds the project and installs the `rustorizer` command into `~/.cargo/bin`. It also adds Cargo's
+bin directory to your shell profile (`.zshrc` or `.bashrc`) if it isn't already there, so the command
+works in new terminals.
+
+Restart your terminal, or reload your profile, after setup:
+
+```bash
+source ~/.zshrc   # zsh
+source ~/.bashrc  # bash
+```
+
+If you still see `rustorizer: command not found`, run `~/.cargo/bin/rustorizer` directly or add
+`export PATH="$HOME/.cargo/bin:$PATH"` to your shell profile.
 
 Then convert your first image (replace `logo.png` with your file):
 
@@ -43,10 +72,12 @@ The result is saved as `logo.svg`.
 
 | Command | What it does |
 | --- | --- |
+| `./install.sh` | Simple install: Rust, build, install, PATH |
 | `./setup.sh` | Build and install |
 | `./setup.sh --test` | Run all tests and benchmarks |
 | `./setup.sh --ui` | Build, install, and start the web app at `127.0.0.1:8080` |
 | `./setup.sh --no-install` | Build only |
+| `./setup.sh --no-path` | Install without editing your shell profile |
 
 If you use `--no-install`, run `./target/release/rustorizer` instead of `rustorizer`.
 

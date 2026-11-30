@@ -471,11 +471,16 @@
         }
 
         .ss-cursor {
-            width: 16px;
-            height: 20px;
+            width: 18px;
+            height: 18px;
             display: block;
-            transition: transform 0.14s ease;
-            filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.2));
+            color: #0a0a0b;
+            transition: transform 0.14s ease, color 0.2s ease;
+            filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25));
+        }
+
+        [data-theme="dark"] .ss-cursor {
+            color: #f2f2f2;
         }
 
         .ss-cursor.clicking {
@@ -556,8 +561,7 @@
         </div>
 
         <div class="actions">
-            <a href="https://github.com/dqev/rustorizer#readme" class="btn btn-primary" target="_blank"
-                rel="noopener noreferrer">Browse Docs</a>
+            <a href="/docs" class="btn btn-primary">Browse Docs</a>
             <a href="https://github.com/dqev/rustorizer" class="btn btn-secondary" target="_blank"
                 rel="noopener noreferrer">GitHub</a>
         </div>
@@ -657,9 +661,10 @@
                 </div>
 
                 <div class="ss-cursor-pos" id="ssCursorPos" aria-hidden="true">
-                    <svg class="ss-cursor" id="ssCursor" viewBox="0 0 20 24">
-                        <path d="M2 1.5L17.5 12.2L10.4 13.7L13.7 20.6L10.8 22L7.5 15L2 19.3V1.5Z" fill="#0a0a0b"
-                            stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round" />
+                    <svg class="ss-cursor" id="ssCursor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                            d="M20.205 8.337 4.975 2.772a1.7 1.7 0 0 0-1.804.4 1.7 1.7 0 0 0-.398 1.803l5.566 15.23c.25.69.88 1.128 1.61 1.128h.036a1.69 1.69 0 0 0 1.6-1.193l2.075-6.48 6.479-2.073a1.7 1.7 0 0 0 1.194-1.602 1.7 1.7 0 0 0-1.128-1.648"
+                            fill="currentColor" />
                     </svg>
                 </div>
 

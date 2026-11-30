@@ -452,8 +452,42 @@ fn run_benchmark_suite() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn is_loopback(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]")
+}
+
+fn studio_url(host: &str, port: u16) -> String {
+    let host = match host {
+        "0.0.0.0" => "127.0.0.1",
+        "::" | "[::]" => "[::1]",
+        other => other,
+    };
+    format!("http://{host}:{port}/studio")
+}
+
+fn open_in_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
 fn serve_ui(host: &str, port: u16) -> Result<(), Box<dyn std::error::Error>> {
     let bind = std::env::var("VECTOR_API_BIND").unwrap_or_else(|_| format!("{host}:{port}"));
+    let url = studio_url(host, port);
+
+    if is_loopback(host) {
+        let url = url.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            open_in_browser(&url);
+        });
+    }
+
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(vector_api::serve(&bind))?;
     Ok(())

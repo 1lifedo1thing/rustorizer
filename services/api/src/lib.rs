@@ -14,6 +14,7 @@ pub fn build_router() -> Router {
     Router::new()
         .route("/", get(routes::site_index))
         .route("/studio", get(routes::studio_page))
+        .route("/docs", get(routes::docs_page))
         .route("/font/SaansVariable.woff2", get(routes::saans_font))
         .route("/logo/logo.svg", get(routes::logo_svg))
         .route("/logo/og.png", get(routes::og_image))
@@ -39,6 +40,7 @@ pub fn build_router() -> Router {
 
 pub async fn serve(bind: &str) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    println!("Rustorizer listening on http://{bind} (website: /, studio: /studio)");
+    let shown = bind.replace("0.0.0.0", "127.0.0.1");
+    println!("Rustorizer Studio: http://{shown}/studio (website: /)");
     axum::serve(listener, build_router()).await
 }

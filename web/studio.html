@@ -1,230 +1,663 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-  <title>Rustorizer - PNG to SVG Workbench</title>
+  <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a1a1a" media="(prefers-color-scheme: dark)">
+  <title>Rustorizer Studio - PNG to SVG</title>
+  <link rel="icon" type="image/svg+xml" href="/logo/favicon.svg" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('studio-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) { }
+    })();
+  </script>
   <style>
     @font-face {
       font-family: "Saans";
-      src: url("font/SaansVariable.woff2") format("woff2");
+      src: url("/font/SaansVariable.woff2") format("woff2");
       font-weight: 100 900;
       font-style: normal;
       font-display: swap;
     }
+
     :root {
-      --bg: #ffffff;
-      --surface-1: #efefef;
-      --surface-2: #e8e8e8;
-      --surface-3: #e5e5e5;
-      --text: #000000;
-      --text-alt: #5f5f5f;
-      --text-muted: #8a8a8a;
+      --bg: #fafafa;
+      --panel: #f2f2f2;
+      --elev: #ffffff;
+      --text: #111111;
+      --text-alt: #575757;
+      --muted: #8a8a8a;
+      --line: #e7e7e9;
+      --accent: #2563eb;
+      --accent-text: #ffffff;
+      --code: #f2f2f2;
       color-scheme: light;
     }
+
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
-        --bg: #000000;
-        --surface-1: #121212;
-        --surface-2: #181818;
-        --surface-3: #1f1f1f;
-        --text: #ffffff;
-        --text-alt: #efefef;
-        --text-muted: #8a8a8a;
+        --bg: #1a1a1a;
+        --panel: #232323;
+        --elev: #2a2a2a;
+        --text: #f2f2f2e6;
+        --text-alt: rgba(242, 242, 242, 0.6);
+        --muted: #737373;
+        --line: #2c2c2e;
+        --accent: #60a5fa;
+        --accent-text: #0b1220;
+        --code: #202021;
         color-scheme: dark;
       }
     }
+
     :root[data-theme="dark"] {
-      --bg: #000000;
-      --surface-1: #121212;
-      --surface-2: #181818;
-      --surface-3: #1f1f1f;
-      --text: #ffffff;
-      --text-alt: #efefef;
-      --text-muted: #8a8a8a;
+      --bg: #1a1a1a;
+      --panel: #232323;
+      --elev: #2a2a2a;
+      --text: #f2f2f2e6;
+      --text-alt: rgba(242, 242, 242, 0.6);
+      --muted: #737373;
+      --line: #2c2c2e;
+      --accent: #60a5fa;
+      --accent-text: #0b1220;
+      --code: #202021;
       color-scheme: dark;
     }
-    * { box-sizing: border-box; }
-    html, body {
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    ::-webkit-scrollbar {
+      width: 0;
+      height: 0;
+      display: none;
+    }
+
+    html,
+    body {
       background: var(--bg);
       color: var(--text);
       margin: 0;
-      min-height: 100%;
+      min-height: 100dvh;
       font-family: "Saans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       font-size: 14px;
       font-weight: 440;
       font-variation-settings: "wght" 440;
       line-height: 1.55;
+      letter-spacing: -0.01em;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
       overscroll-behavior: none;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
-    html, body { min-height: 100dvh; }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
     :focus-visible {
-      outline: 2px solid var(--text);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation: none !important; transition: none !important; }
-    }
+
     .page {
       width: 100%;
-      max-width: 1440px;
+      max-width: 1240px;
       margin-inline: auto;
-      padding: 20px clamp(16px, 3vw, 32px) 48px;
+      padding: 22px clamp(16px, 3vw, 32px) 56px;
     }
-    header {
-      background: var(--bg);
+
+    /* Top bar */
+    .topbar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
-      margin-bottom: 24px;
+      gap: 14px;
+      margin-bottom: 26px;
     }
+
     .brand {
       display: flex;
-      align-items: baseline;
-      gap: 12px;
+      align-items: center;
+      gap: 10px;
     }
-    .brand h1 {
-      font-size: 20px;
+
+    .brand svg {
+      width: 30px;
+      height: 30px;
+      display: block;
+      color: var(--text);
+    }
+
+    .brand-meta {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .brand-name {
+      font-size: 15px;
       font-weight: 630;
       font-variation-settings: "wght" 630;
-      letter-spacing: -0.02em;
-      margin: 0;
+      letter-spacing: -0.01em;
     }
-    .brand span {
-      color: var(--text-alt);
+
+    .brand-tag {
       font-size: 13px;
+      color: var(--muted);
     }
-    .actions {
+
+    .top-actions {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 8px;
     }
+
+    .health {
+      font-size: 12px;
+      color: var(--muted);
+      padding-right: 4px;
+    }
+
     .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 9px 18px;
+      height: 32px;
+      padding: 0 15px;
       border: 0;
       border-radius: 9999px;
-      font: 500 13px/1 inherit;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 440;
+      font-variation-settings: "wght" 440;
       cursor: pointer;
-      transition: background-color .2s ease, opacity .2s ease;
+      transition: opacity 0.15s ease, background-color 0.2s ease, color 0.2s ease;
     }
-    .btn-primary { background: var(--text); color: var(--bg); }
-    .btn-primary:hover { opacity: .88; }
-    .btn-primary:disabled, .btn-secondary:disabled { opacity: .45; cursor: not-allowed; }
-    .btn-secondary { background: var(--surface-1); color: var(--text); }
-    .btn-secondary:hover { background: var(--surface-3); }
-    .btn-sm { padding: 7px 14px; font-size: 12px; }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+    }
+
+    .btn-primary:hover {
+      opacity: 0.9;
+    }
+
+    .btn-secondary {
+      background: var(--elev);
+      color: var(--text);
+    }
+
+    .btn-secondary:hover {
+      background: var(--panel);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-alt);
+    }
+
+    .btn-ghost:hover {
+      background: var(--panel);
+      color: var(--text);
+    }
+
+    .btn-sm {
+      height: 29px;
+      padding: 0 11px;
+      font-size: 12.5px;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .icon-btn {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 9999px;
+      background: var(--panel);
+      color: var(--text-alt);
+      cursor: pointer;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .icon-btn:hover {
+      background: var(--elev);
+      color: var(--text);
+    }
+
+    .icon-btn svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .icon-btn .sun {
+      display: block;
+    }
+
+    .icon-btn .moon {
+      display: none;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .icon-btn .sun {
+        display: none;
+      }
+
+      :root:not([data-theme="light"]) .icon-btn .moon {
+        display: block;
+      }
+    }
+
+    :root[data-theme="dark"] .icon-btn .sun {
+      display: none;
+    }
+
+    :root[data-theme="dark"] .icon-btn .moon {
+      display: block;
+    }
+
     .pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 7px 14px;
+      padding: 5px 11px;
       border-radius: 9999px;
-      background: var(--surface-1);
+      background: var(--panel);
       color: var(--text-alt);
       font-size: 12px;
-      font-weight: 500;
+      white-space: nowrap;
     }
+
+    /* Layout */
     .workspace {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 20px;
+      gap: 18px;
     }
+
     @media (min-width: 1024px) {
-      .workspace { grid-template-columns: 320px 1fr; align-items: start; }
+      .workspace {
+        grid-template-columns: 300px minmax(0, 1fr);
+        align-items: start;
+      }
     }
-    .card {
-      background: var(--surface-1);
+
+    .panel {
+      background: var(--panel);
       border-radius: 14px;
-      padding: 20px;
+      padding: 16px;
     }
-    .card h2 {
-      font-size: 14px;
-      font-weight: 600;
+
+    .panel>h2 {
+      font-size: 13px;
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
       letter-spacing: -0.01em;
-      margin: 0 0 14px;
+      margin: 0 0 12px;
     }
-    .controls-stack {
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .panel-head>h2 {
+      font-size: 13px;
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+      letter-spacing: -0.01em;
+      margin: 0;
+    }
+
+    .copy-btn {
+      position: relative;
+      width: 30px;
+      height: 30px;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+    }
+
+    .copy-btn:hover:not(:disabled) {
+      background: var(--elev);
+      color: var(--text);
+    }
+
+    .copy-btn:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    .copy-btn svg {
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: 15px;
+      height: 15px;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .copy-btn .ic-copy {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .copy-btn .ic-check {
+      opacity: 0;
+      transform: scale(0.6);
+      color: #16a34a;
+    }
+
+    .copy-btn.copied .ic-copy {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+
+    .copy-btn.copied .ic-check {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .controls {
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
     }
+
+    .presets {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .presets .btn {
+      width: 100%;
+    }
+
     .field {
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
+
     .field-row {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
     }
+
     label {
       font-size: 12px;
       color: var(--text-alt);
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
     }
-    select, input[type="number"] {
+
+    label span {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .select-wrap {
+      position: relative;
+      display: block;
+    }
+
+    .select-wrap::after {
+      content: "";
+      position: absolute;
+      right: 13px;
+      top: 50%;
+      width: 6px;
+      height: 6px;
+      border-right: 1.6px solid var(--muted);
+      border-bottom: 1.6px solid var(--muted);
+      transform: translateY(-65%) rotate(45deg);
+      pointer-events: none;
+    }
+
+    select,
+    input[type="number"] {
       width: 100%;
-      background: var(--surface-2);
+      height: 34px;
+      background: var(--elev);
       color: var(--text);
       border: 0;
-      border-radius: 10px;
-      padding: 9px 12px;
+      border-radius: 9px;
+      padding: 0 11px;
       font: inherit;
+      font-size: 13px;
+      letter-spacing: -0.01em;
+      appearance: none;
+      -webkit-appearance: none;
+      transition: background-color 0.15s ease, box-shadow 0.15s ease;
     }
-    input[type="range"] {
-      width: 100%;
-      accent-color: var(--text);
+
+    select {
+      padding-right: 30px;
       cursor: pointer;
     }
+
+    select:hover,
+    input[type="number"]:hover {
+      background: var(--panel);
+    }
+
+    select:focus-visible,
+    input[type="number"]:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+
+    input[type="number"] {
+      cursor: text;
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      --p: 0%;
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 22px;
+      margin: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: linear-gradient(to right, var(--accent) 0 var(--p), var(--line) var(--p) 100%);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      margin-top: -5px;
+      border: 0;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+      transition: transform 0.15s ease;
+    }
+
+    input[type="range"]:active::-webkit-slider-thumb {
+      transform: scale(1.12);
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--line);
+    }
+
+    input[type="range"]::-moz-range-progress {
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--accent);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border: 0;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+    }
+
+    details.advanced {
+      border-top: 1px solid var(--line);
+      padding-top: 12px;
+    }
+
+    details.advanced>summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--text-alt);
+    }
+
+    details.advanced>summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.advanced>summary::after {
+      content: "+";
+      font-size: 15px;
+      line-height: 1;
+      color: var(--muted);
+    }
+
+    details.advanced[open]>summary::after {
+      content: "\2013";
+    }
+
+    .adv-body {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      margin-top: 14px;
+    }
+
     .checks {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 8px;
+      gap: 2px;
     }
+
     .check-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 12px;
-      border-radius: 10px;
-      background: var(--surface-2);
+      gap: 10px;
+      padding: 6px 0;
       color: var(--text);
+      font-size: 13px;
       cursor: pointer;
       user-select: none;
     }
-    .check-item input { accent-color: var(--text); width: 15px; height: 15px; cursor: pointer; }
+
+    .check-item input {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
     .main-stack {
       display: flex;
       flex-direction: column;
       gap: 16px;
+      min-width: 0;
     }
+
+    @media (max-width: 1023px) {
+      .workspace {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .main-stack {
+        order: -1;
+      }
+    }
+
     .dropzone {
-      background: var(--surface-1);
+      background: var(--panel);
       border-radius: 14px;
-      padding: 20px;
+      padding: 18px 20px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 14px;
       cursor: pointer;
-      transition: background-color .2s ease;
+      transition: background-color 0.2s ease;
     }
-    .dropzone:hover, .dropzone.dragover { background: var(--surface-2); }
-    .dropzone-title { font-weight: 600; color: var(--text); }
-    .dropzone-sub { color: var(--text-alt); font-size: 13px; }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      background: var(--elev);
+    }
+
+    .dropzone-title {
+      font-size: 14px;
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+    }
+
+    .dropzone-sub {
+      color: var(--text-alt);
+      font-size: 12.5px;
+    }
+
     .toolbar {
       display: flex;
       flex-wrap: wrap;
@@ -232,22 +665,35 @@
       justify-content: space-between;
       gap: 10px;
     }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
     .view-grid {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 16px;
+      gap: 14px;
     }
+
     @media (min-width: 768px) {
-      .view-grid { grid-template-columns: 1fr 1fr; }
+      .view-grid {
+        grid-template-columns: 1fr 1fr;
+      }
     }
+
     .stage-card {
-      background: var(--surface-1);
+      background: var(--panel);
       border-radius: 14px;
-      padding: 14px;
+      padding: 12px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
+
     .stage-head {
       display: flex;
       align-items: center;
@@ -255,12 +701,18 @@
       font-size: 12px;
       color: var(--text-alt);
     }
-    .stage-head strong { color: var(--text); font-weight: 600; }
+
+    .stage-head strong {
+      color: var(--text);
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+    }
+
     .viewport {
       position: relative;
-      height: 440px;
+      height: 420px;
       border-radius: 10px;
-      background: var(--surface-2);
+      background: var(--elev);
       overflow: hidden;
       cursor: grab;
       touch-action: none;
@@ -268,10 +720,23 @@
       align-items: center;
       justify-content: center;
     }
-    .viewport.dragging { cursor: grabbing; }
-    .viewport.canvas-light { background: #ffffff; }
-    .viewport.canvas-dark { background: #121212; }
-    .viewport.canvas-mid { background: #8a8a8a; }
+
+    .viewport.dragging {
+      cursor: grabbing;
+    }
+
+    .viewport.canvas-light {
+      background: #ffffff;
+    }
+
+    .viewport.canvas-dark {
+      background: #121212;
+    }
+
+    .viewport.canvas-mid {
+      background: #8a8a8a;
+    }
+
     .stage-layer {
       transform-origin: center center;
       will-change: transform;
@@ -280,126 +745,207 @@
       justify-content: center;
       pointer-events: none;
     }
-    .stage-layer img, .stage-layer svg {
+
+    .stage-layer img,
+    .stage-layer svg {
       max-width: 100%;
-      max-height: 400px;
+      max-height: 380px;
       width: auto;
       height: auto;
       display: block;
       image-rendering: pixelated;
     }
+
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px;
     }
-    @media (min-width: 640px) { .stats-grid { grid-template-columns: repeat(4, 1fr); } }
-    .stat-tile {
-      background: var(--surface-1);
-      border-radius: 12px;
-      padding: 14px;
+
+    @media (min-width: 640px) {
+      .stats-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
     }
-    .stat-label { font-size: 12px; color: var(--text-muted); }
-    .stat-val { font-size: 18px; font-weight: 600; letter-spacing: -0.02em; margin-top: 2px; }
+
+    .stat-tile {
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 11px 14px;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .stat-label {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .stat-val {
+      font-size: 17px;
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+      letter-spacing: -0.02em;
+      margin-top: 1px;
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .swatches {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 6px;
     }
+
     .swatch {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 6px 12px;
+      gap: 7px;
+      padding: 4px 10px;
       border-radius: 9999px;
-      background: var(--surface-2);
-      font-size: 12px;
+      background: var(--elev);
+      font-size: 11.5px;
+      color: var(--text-alt);
     }
+
     .dot {
-      width: 14px;
-      height: 14px;
+      width: 12px;
+      height: 12px;
       border-radius: 9999px;
       display: inline-block;
       flex-shrink: 0;
     }
+
     .cand-row {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 6px;
       margin-top: 10px;
     }
+
     .code-box {
       width: 100%;
-      min-height: 140px;
-      max-height: 260px;
+      min-height: 120px;
+      max-height: 240px;
       overflow: auto;
-      background: var(--surface-2);
+      background: var(--code);
       color: var(--text-alt);
       border-radius: 10px;
       padding: 12px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.6;
       white-space: pre-wrap;
       word-break: break-all;
       margin: 0;
     }
-    .hidden { display: none; }
+
+    .hidden {
+      display: none;
+    }
+
+    .placeholder {
+      color: var(--muted);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
   </style>
 </head>
+
 <body>
   <div class="page">
-    <header>
-      <div class="brand">
-        <h1>Rustorizer</h1>
-        <span>Local Rust SVG workbench</span>
-      </div>
-      <div class="actions">
-        <a class="btn btn-secondary btn-sm" href="/" style="text-decoration:none">Home</a>
-        <span class="pill" id="healthPill">API: checking...</span>
-        <button class="btn btn-secondary btn-sm" id="themeBtn" type="button">Theme</button>
-        <button class="btn btn-secondary" id="downloadBtn" type="button" disabled>Download SVG</button>
-        <button class="btn btn-primary" id="runBtn" type="button" disabled>Re-run Vectorizer</button>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Rustorizer home">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="#81ACEC" aria-hidden="true">
+          <path
+            d="M64 14.93c3.36 0 7.46 1.22 13.21 8.95.26.35 11.23 14.75 11.23 22.72 0 10.28-8.51 13.17-24.44 13.17S39.56 56.88 39.56 46.6c0-7.97 10.97-22.37 11.23-22.72 5.75-7.73 9.85-8.95 13.21-8.95" />
+          <circle cx="34.66" cy="88" r="24" fill-opacity=".50" />
+          <path fill-opacity=".28"
+            d="M85.31 64.09H96.1c11.05 0 18.53 7.48 18.53 18.52v10.8c0 11.05-7.48 18.53-18.53 18.53H85.31c-11.05 0-18.53-7.48-18.53-18.53v-10.8c0-11.04 7.48-18.52 18.53-18.52" />
+        </svg>
+        <span class="brand-meta">
+          <span class="brand-name">Rustorizer</span>
+          <span class="brand-tag">Studio</span>
+        </span>
+      </a>
+
+      <div class="top-actions">
+        <span class="health" id="healthPill">Checking API…</span>
+        <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle theme">
+          <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+            stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path>
+            <path d="M12 20v2"></path>
+            <path d="m4.93 4.93 1.41 1.41"></path>
+            <path d="m17.66 17.66 1.41 1.41"></path>
+            <path d="M2 12h2"></path>
+            <path d="M20 12h2"></path>
+            <path d="m6.34 17.66-1.41 1.41"></path>
+            <path d="m19.07 4.93-1.41 1.41"></path>
+          </svg>
+          <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+        </button>
+        <button class="btn btn-secondary" id="downloadBtn" type="button" disabled>Download</button>
+        <button class="btn btn-primary" id="runBtn" type="button" disabled>Run</button>
       </div>
     </header>
 
     <div class="workspace">
-      <aside class="card controls-stack">
-        <h2>Pipeline Settings</h2>
+      <aside class="panel controls">
+        <h2>Settings</h2>
 
-        <div class="field-row">
-          <button class="btn btn-secondary btn-sm" id="presetClipart" type="button">Flat Clipart</button>
-          <button class="btn btn-secondary btn-sm" id="presetGradient" type="button">Gradient Icon</button>
+        <div class="presets">
+          <button class="btn btn-secondary btn-sm" id="presetClipart" type="button">Clipart</button>
+          <button class="btn btn-secondary btn-sm" id="presetGradient" type="button">Gradient</button>
           <button class="btn btn-secondary btn-sm" id="presetPhoto" type="button">Photo</button>
-          <button class="btn btn-secondary btn-sm" id="presetLine" type="button">Line Drawing</button>
+          <button class="btn btn-secondary btn-sm" id="presetLine" type="button">Line art</button>
         </div>
 
         <div class="field-row">
           <div class="field">
             <label for="modelSel">Model</label>
-            <select id="modelSel">
-              <option value="clipart">Clipart</option>
-              <option value="photo">Photo</option>
-              <option value="sketch">Sketch</option>
-              <option value="drawing">Drawing</option>
-            </select>
+            <div class="select-wrap">
+              <select id="modelSel">
+                <option value="clipart">Clipart</option>
+                <option value="photo">Photo</option>
+                <option value="sketch">Sketch</option>
+                <option value="drawing">Drawing</option>
+              </select>
+            </div>
           </div>
           <div class="field">
             <label for="algoSel">Algorithm</label>
-            <select id="algoSel">
-              <option value="overlap">Overlap</option>
-              <option value="merge">Merge</option>
-              <option value="no_overlap">No Overlap</option>
-              <option value="single">Single</option>
-              <option value="stroked_single">Stroked Single</option>
-              <option value="border">Border</option>
-              <option value="contour">Contour</option>
-              <option value="centerline">Centerline</option>
-            </select>
+            <div class="select-wrap">
+              <select id="algoSel">
+                <option value="overlap">Overlap</option>
+                <option value="merge">Merge</option>
+                <option value="no_overlap">No Overlap</option>
+                <option value="single">Single</option>
+                <option value="stroked_single">Stroked Single</option>
+                <option value="border">Border</option>
+                <option value="contour">Contour</option>
+                <option value="centerline">Centerline</option>
+              </select>
+            </div>
           </div>
         </div>
 
         <div class="field">
-          <label for="overlapRange">Overlap (px) <span id="overlapVal">2</span></label>
+          <label for="overlapRange">Overlap <span id="overlapVal">2</span></label>
           <input id="overlapRange" type="range" min="0" max="5" step="1" value="2">
         </div>
 
@@ -409,107 +955,114 @@
         </div>
 
         <div class="field">
-          <label for="tolRange">Color Tolerance (%) <span id="tolVal">20</span></label>
+          <label for="tolRange">Color tolerance <span id="tolVal">20</span></label>
           <input id="tolRange" type="range" min="0" max="90" step="1" value="20">
         </div>
 
-        <div class="field-row">
-          <div class="field">
-            <label for="minAreaNum">Min Area</label>
-            <input id="minAreaNum" type="number" min="0" max="500" step="1" value="5">
-          </div>
-          <div class="field">
-            <label for="budgetNum">Max Bytes</label>
-            <input id="budgetNum" type="number" min="0" step="512" placeholder="Off">
-          </div>
-        </div>
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <div class="adv-body">
+            <div class="field-row">
+              <div class="field">
+                <label for="minAreaNum">Min area</label>
+                <input id="minAreaNum" type="number" min="0" max="500" step="1" value="5">
+              </div>
+              <div class="field">
+                <label for="budgetNum">Max bytes</label>
+                <input id="budgetNum" type="number" min="0" step="512" placeholder="Off">
+              </div>
+            </div>
 
-        <div class="field-row">
-          <div class="field">
-            <label for="deAaSel">De-Antialias</label>
-            <select id="deAaSel">
-              <option value="smart">Smart</option>
-              <option value="off">Off</option>
-              <option value="min">Min</option>
-              <option value="low">Low</option>
-              <option value="mid">Mid</option>
-              <option value="high">High</option>
-              <option value="max">Max</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="noiseSel">Denoise</label>
-            <select id="noiseSel">
-              <option value="off">Off</option>
-              <option value="low">Low</option>
-              <option value="high">High</option>
-            </select>
-          </div>
-        </div>
+            <div class="field-row">
+              <div class="field">
+                <label for="deAaSel">De-antialias</label>
+                <div class="select-wrap">
+                  <select id="deAaSel">
+                    <option value="smart">Smart</option>
+                    <option value="off">Off</option>
+                    <option value="min">Min</option>
+                    <option value="low">Low</option>
+                    <option value="mid">Mid</option>
+                    <option value="high">High</option>
+                    <option value="max">Max</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="noiseSel">Denoise</label>
+                <div class="select-wrap">
+                  <select id="noiseSel">
+                    <option value="off">Off</option>
+                    <option value="low">Low</option>
+                    <option value="high">High</option>
+                  </select>
+                </div>
+              </div>
+            </div>
 
-        <div class="checks">
-          <label class="check-item">Circle Detection <input id="circleChk" type="checkbox" checked></label>
-          <label class="check-item">Emit &lt;circle&gt; Primitives <input id="emitCircleChk" type="checkbox" checked></label>
-          <label class="check-item">MRF Edge Refinement <input id="mrfChk" type="checkbox" checked></label>
-          <label class="check-item">Accent Recovery <input id="accentChk" type="checkbox" checked></label>
-          <label class="check-item">Fit Linear Gradients <input id="gradChk" type="checkbox"></label>
-          <label class="check-item">2x EPX Upscale <input id="up2Chk" type="checkbox"></label>
-          <label class="check-item">Remove Outer Background <input id="rmBgChk" type="checkbox"></label>
-          <label class="check-item">Paint-By-Numbers <input id="pbnChk" type="checkbox"></label>
-          <label class="check-item">X-Ray Node Overlay <input id="xrayChk" type="checkbox"></label>
-          <label class="check-item">Standalone XML Header <input id="xmlChk" type="checkbox" checked></label>
-        </div>
+            <div class="checks">
+              <label class="check-item">Circle detection <input id="circleChk" type="checkbox" checked></label>
+              <label class="check-item">Emit &lt;circle&gt; <input id="emitCircleChk" type="checkbox" checked></label>
+              <label class="check-item">MRF edge refinement <input id="mrfChk" type="checkbox" checked></label>
+              <label class="check-item">Accent recovery <input id="accentChk" type="checkbox" checked></label>
+              <label class="check-item">Fit gradients <input id="gradChk" type="checkbox"></label>
+              <label class="check-item">2x EPX upscale <input id="up2Chk" type="checkbox"></label>
+              <label class="check-item">Remove background <input id="rmBgChk" type="checkbox"></label>
+              <label class="check-item">Paint by numbers <input id="pbnChk" type="checkbox"></label>
+              <label class="check-item">X-ray overlay <input id="xrayChk" type="checkbox"></label>
+              <label class="check-item">Standalone XML header <input id="xmlChk" type="checkbox" checked></label>
+            </div>
 
-        <div>
-          <button class="btn btn-secondary btn-sm" id="clearCustomPalBtn" type="button" disabled>
-            Clear Pinned Palette
-          </button>
-        </div>
+            <button class="btn btn-secondary btn-sm" id="clearCustomPalBtn" type="button" disabled>
+              Clear pinned palette
+            </button>
+          </div>
+        </details>
       </aside>
 
       <main class="main-stack">
         <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload PNG or raster image">
           <div>
             <div class="dropzone-title" id="fileTitle">Drop a PNG, JPEG, or WebP here, or click to pick</div>
-            <div class="dropzone-sub" id="fileSub">All processing runs locally against POST /v1/vectorize</div>
+            <div class="dropzone-sub" id="fileSub">Runs locally against POST /v1/vectorize</div>
           </div>
-          <button class="btn btn-secondary" type="button" id="pickBtn">Choose File</button>
+          <button class="btn btn-secondary" type="button" id="pickBtn">Choose file</button>
           <input id="fileInput" class="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp">
         </div>
 
         <div class="toolbar">
           <div class="actions">
-            <button class="btn btn-secondary btn-sm" id="zoomOutBtn" type="button">Zoom -</button>
-            <button class="btn btn-secondary btn-sm" id="zoomResetBtn" type="button">Reset View (1x)</button>
-            <button class="btn btn-secondary btn-sm" id="zoomInBtn" type="button">Zoom +</button>
+            <button class="btn btn-ghost btn-sm" id="zoomOutBtn" type="button">Zoom -</button>
+            <button class="btn btn-ghost btn-sm" id="zoomResetBtn" type="button">Reset</button>
+            <button class="btn btn-ghost btn-sm" id="zoomInBtn" type="button">Zoom +</button>
             <span class="pill" id="zoomLbl">100%</span>
           </div>
           <div class="actions">
-            <button class="btn btn-secondary btn-sm" id="bgModeBtn" type="button">Canvas BG: Auto</button>
-            <button class="btn btn-secondary btn-sm" id="palBtn" type="button" disabled>Suggest Palettes</button>
+            <button class="btn btn-ghost btn-sm" id="bgModeBtn" type="button">BG: Auto</button>
+            <button class="btn btn-secondary btn-sm" id="palBtn" type="button" disabled>Suggest palettes</button>
           </div>
         </div>
 
         <div class="view-grid">
           <div class="stage-card">
             <div class="stage-head">
-              <strong>Original Raster</strong>
+              <strong>Original</strong>
               <span id="rasterDims">-</span>
             </div>
             <div class="viewport" id="rasterVp">
               <div class="stage-layer" id="rasterLayer">
-                <span style="color:var(--text-muted)">No image uploaded</span>
+                <span class="placeholder">No image yet</span>
               </div>
             </div>
           </div>
           <div class="stage-card">
             <div class="stage-head">
-              <strong>Vectorized SVG</strong>
+              <strong>SVG</strong>
               <span id="svgDims">-</span>
             </div>
             <div class="viewport" id="svgVp">
               <div class="stage-layer" id="svgLayer">
-                <span style="color:var(--text-muted)">SVG output will appear here</span>
+                <span class="placeholder">Output appears here</span>
               </div>
             </div>
           </div>
@@ -517,35 +1070,48 @@
 
         <div class="stats-grid">
           <div class="stat-tile">
-            <div class="stat-label">Total Time</div>
+            <div class="stat-label">Time</div>
             <div class="stat-val" id="statMs">-</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-label">Color Layers</div>
+            <div class="stat-label">Colors</div>
             <div class="stat-val" id="statColors">-</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-label">Path Segments</div>
+            <div class="stat-label">Segments</div>
             <div class="stat-val" id="statSegs">-</div>
           </div>
           <div class="stat-tile">
-            <div class="stat-label">SVG Bytes</div>
+            <div class="stat-label">Bytes</div>
             <div class="stat-val" id="statBytes">-</div>
           </div>
         </div>
 
-        <div class="card">
-          <h2>Detected Palette &amp; Candidates</h2>
+        <section class="panel">
+          <h2>Palette</h2>
           <div class="swatches" id="swatchList">
-            <span style="color:var(--text-muted)">Upload an image to inspect extracted groups.</span>
+            <span class="placeholder">Upload an image to inspect extracted colors.</span>
           </div>
           <div class="cand-row" id="candRow"></div>
-        </div>
+        </section>
 
-        <div class="card">
-          <h2>Generated SVG Markup</h2>
-          <pre class="code-box" id="svgCode">Waiting for vectorization...</pre>
-        </div>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>SVG markup</h2>
+            <button class="copy-btn" id="copyBtn" type="button" aria-label="Copy SVG markup" disabled>
+              <svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="12" height="12" rx="2.5"></rect>
+                <path d="M5 15V5.5A2.5 2.5 0 0 1 7.5 3H15"></path>
+              </svg>
+              <svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 6 9 17l-5-5"></path>
+              </svg>
+            </button>
+          </div>
+          <pre class="code-box" id="svgCode">Waiting for vectorization…</pre>
+        </section>
       </main>
     </div>
   </div>
@@ -568,14 +1134,22 @@
 
     const el = (id) => document.getElementById(id);
 
+    function syncThemeBtn() {
+      const root = document.documentElement;
+      const cur = root.getAttribute("data-theme");
+      const sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const isDark = cur ? cur === "dark" : sysDark;
+      el("themeBtn").setAttribute("aria-pressed", isDark ? "true" : "false");
+    }
+
     async function checkHealth() {
       try {
         const res = await fetch("/health");
         if (!res.ok) throw new Error();
         const data = await res.json();
-        el("healthPill").textContent = "API: ready (v" + data.version + ")";
+        el("healthPill").textContent = "API ready · v" + data.version;
       } catch {
-        el("healthPill").textContent = "API: unreachable";
+        el("healthPill").textContent = "API unreachable";
       }
     }
 
@@ -679,6 +1253,8 @@
         el("statSegs").textContent = String(segs);
         el("statBytes").textContent = doc.svg.length.toLocaleString() + " B";
         el("svgCode").textContent = doc.svg;
+        el("copyBtn").disabled = false;
+        el("copyBtn").classList.remove("copied");
         el("downloadBtn").disabled = false;
 
         const sw = el("swatchList");
@@ -695,10 +1271,11 @@
         });
       } catch (err) {
         el("svgCode").textContent = "Error: " + err.message;
+        el("copyBtn").disabled = true;
       } finally {
         state.busy = false;
         el("runBtn").disabled = !state.file;
-        el("runBtn").textContent = "Re-run Vectorizer";
+        el("runBtn").textContent = "Run";
       }
     }
 
@@ -796,10 +1373,35 @@
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
+    let copyTimer = null;
+    el("copyBtn").addEventListener("click", async () => {
+      if (!state.lastSvg) return;
+      try {
+        await navigator.clipboard.writeText(state.lastSvg);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = state.lastSvg;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      const btn = el("copyBtn");
+      btn.classList.add("copied");
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => btn.classList.remove("copied"), 1600);
+    });
     el("themeBtn").addEventListener("click", () => {
       const root = document.documentElement;
       const cur = root.getAttribute("data-theme");
-      root.setAttribute("data-theme", cur === "dark" ? "light" : "dark");
+      const sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const isDark = cur ? cur === "dark" : sysDark;
+      const next = isDark ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("studio-theme", next); } catch (e) { }
+      syncThemeBtn();
     });
     el("bgModeBtn").addEventListener("click", () => {
       const prev = state.bgModes[state.bgIdx];
@@ -809,28 +1411,43 @@
         if (prev) v.classList.remove(prev);
         if (next) v.classList.add(next);
       });
-      el("bgModeBtn").textContent = "Canvas BG: " + state.bgLabels[state.bgIdx];
+      el("bgModeBtn").textContent = "BG: " + state.bgLabels[state.bgIdx];
     });
     el("zoomInBtn").addEventListener("click", () => { state.scale = Math.min(24, state.scale * 1.25); applyTransform(); });
     el("zoomOutBtn").addEventListener("click", () => { state.scale = Math.max(0.2, state.scale / 1.25); applyTransform(); });
     el("zoomResetBtn").addEventListener("click", resetView);
 
-    [["overlapRange", "overlapVal"], ["roundnessRange", "roundnessVal"], ["tolRange", "tolVal"]].forEach(([r, v]) => {
-      el(r).addEventListener("input", () => { el(v).textContent = el(r).value; });
+    function setRangeFill(inp) {
+      const min = parseFloat(inp.min || "0");
+      const max = parseFloat(inp.max || "100");
+      const val = parseFloat(inp.value);
+      const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+      inp.style.setProperty("--p", pct + "%");
+    }
+
+    const rangeMap = [["overlapRange", "overlapVal"], ["roundnessRange", "roundnessVal"], ["tolRange", "tolVal"]];
+    function syncRanges() {
+      rangeMap.forEach(([r, v]) => {
+        el(v).textContent = el(r).value;
+        setRangeFill(el(r));
+      });
+    }
+    rangeMap.forEach(([r]) => {
+      el(r).addEventListener("input", syncRanges);
     });
+    syncRanges();
 
     function applyPreset(p) {
       el("modelSel").value = p.model;
       el("algoSel").value = p.algo;
       el("overlapRange").value = p.overlap;
-      el("overlapVal").textContent = p.overlap;
       el("tolRange").value = p.tol;
-      el("tolVal").textContent = p.tol;
       el("minAreaNum").value = p.minArea;
       el("deAaSel").value = p.deAa;
       el("noiseSel").value = p.noise;
       el("gradChk").checked = p.grad;
       el("mrfChk").checked = p.mrf;
+      syncRanges();
       if (state.file) vectorizeFile();
     }
     el("presetClipart").addEventListener("click", () => applyPreset({ model: "clipart", algo: "overlap", overlap: 2, tol: 18, minArea: 5, deAa: "smart", noise: "off", grad: false, mrf: true }));
@@ -844,7 +1461,9 @@
 
     bindViewport(el("rasterVp"));
     bindViewport(el("svgVp"));
+    syncThemeBtn();
     checkHealth();
   </script>
 </body>
+
 </html>

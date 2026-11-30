@@ -20,6 +20,10 @@ pub async fn studio_page() -> Html<&'static str> {
     Html(include_str!("../../../web/studio.html"))
 }
 
+pub async fn docs_page() -> Html<&'static str> {
+    Html(include_str!("../../../web/docs/index.html"))
+}
+
 pub async fn saans_font() -> Response {
     static FONT: &[u8] = include_bytes!("../../../web/font/SaansVariable.woff2");
     (
