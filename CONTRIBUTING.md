@@ -1,6 +1,6 @@
 # Contributing to Rustorizer
 
-Contributions, bug reports, and SVG quality benchmarks are welcome!
+Contributions, bug reports, and quality benchmarks are welcome.
 
 ## Development Setup
 
@@ -11,9 +11,16 @@ cargo test --workspace
 cargo run -p vector-cli --bin rustorizer -- --benchmark-suite
 ```
 
+## Layout
+
+- `engine/`: Core vector library (`vector-core`)
+- `services/api/`: HTTP service (`vector-api`)
+- `services/cli/`: CLI binary (`rustorizer`, `vector-cli`)
+- `web/`: Static landing website and studio workbench
+
 ## Pull Request Checklist
 
-1. Run `cargo test --workspace` and ensure all tests pass.
-2. Run `./target/release/rustorizer --benchmark-suite` (release build) and verify no quality/RMSE regressions across the benchmark suite.
-3. Add unit or integration tests in `crates/vector-core/tests/` or `crates/vector-api/tests/` for bug fixes or new vectorization stages.
-4. Keep changes focused and formatted cleanly with `cargo fmt`.
+1. Run `cargo test --workspace` and make sure all tests pass.
+2. Run `./target/release/rustorizer --benchmark-suite` and confirm no quality regressions.
+3. Add tests in `engine/tests/` or `services/api/tests/` for fixes and new stages.
+4. Keep formatting clean with `cargo fmt`.

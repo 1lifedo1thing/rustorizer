@@ -2,7 +2,9 @@ FROM rust:1-bookworm AS builder
 WORKDIR /app
 
 COPY Cargo.toml Cargo.lock ./
-COPY crates crates
+COPY engine engine
+COPY services services
+COPY web web
 
 RUN cargo build --release --workspace --locked
 

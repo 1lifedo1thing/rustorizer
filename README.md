@@ -1,12 +1,34 @@
 # Rustorizer
 
-Open-source (MIT) high-precision Rust raster-to-SVG vectorizer, CLI tool, and self-hostable web workbench + HTTP API.
+Open-source (MIT) raster-to-SVG vectorizer written in Rust, with a CLI tool, HTTP API service, and browser workbench.
+
+## Project Structure
+
+The repository splits core vector math, runtime services, and static web assets cleanly:
+
+```text
+rustorizer/
+  engine/               Core Rust library (vector-core)
+    src/pipeline/       Color quantization, MRF denoising, preprocessing, config
+    src/geometry/       Topology, smoothing, curve fitting, circles, centerlines
+    src/render/         Layer stacking, gradient meshes, SVG output
+    tests/              Core integration and benchmark tests
+  services/
+    api/                Axum HTTP service (vector-api)
+      src/models.rs     JSON and option request/response types
+      src/routes.rs     /, /studio, /health, and /v1/* route handlers
+    cli/                CLI & benchmark tool (rustorizer, vector-cli)
+  web/                  Static website & workbench UI (zero build step)
+    index.html          Project website
+    studio.html         Interactive PNG-to-SVG studio
+  docs/                 Architecture notes
+```
 
 ---
 
-## Quick Setup (1 Step)
+## Quick Setup
 
-Requirements: [Rust / Cargo](https://rustup.rs) (or Docker for self-hosting).
+Requirements: [Rust / Cargo](https://rustup.rs) (or Docker for containerized self-hosting).
 
 ```bash
 git clone https://github.com/dqev/rustorizer.git
@@ -14,85 +36,86 @@ cd rustorizer
 ./setup.sh
 ```
 
-`./setup.sh` compiles optimized release binaries and installs the `rustorizer` CLI into your Cargo bin path (`~/.cargo/bin`).
+`setup.sh` builds release binaries and installs `rustorizer` into Cargo's bin directory (`~/.cargo/bin`).
 
 Optional flags:
-- `./setup.sh --test` — also run all tests + the built-in quality benchmark
-- `./setup.sh --ui` — build and launch the local browser workbench right away (`http://127.0.0.1:8080`)
-- `./setup.sh --no-install` — only compile into `./target/release/`
+- `./setup.sh --test`: run all workspace tests and the benchmark suite
+- `./setup.sh --ui`: build, install, and start the web server on `127.0.0.1:8080`
+- `./setup.sh --no-install`: compile binaries in `./target/release/` without running `cargo install`
 
 ---
 
 ## Simple CLI Commands
 
 ```bash
-# Convert any PNG/JPEG/WebP/BMP/GIF directly to <name>.svg
+# Convert PNG/JPEG/WebP/BMP/GIF directly to <name>.svg
 rustorizer logo.png
 
-# Choose output file path
+# Pick an output path
 rustorizer logo.png clean.svg
 
-# Presets matching the Studio Workbench (clipart, gradient, photo, line)
+# Studio presets (clipart, gradient, photo, line)
 rustorizer icon.png --preset gradient
 rustorizer photo.jpg --preset photo
 rustorizer sketch.png --preset line
 
-# Useful extras
+# Extra flags
 rustorizer sprite.png --remove-background
 rustorizer icon.png --algorithm no-overlap
 rustorizer shape.png --debug-xray
 
-# Launch the web UI workbench locally
+# Start website (/) and workbench (/studio)
 rustorizer ui
 ```
 
-*(If running without `./setup.sh` install, replace `rustorizer` with `./target/release/rustorizer`.)*
+If you used `--no-install`, replace `rustorizer` with `./target/release/rustorizer`.
 
 ---
 
-## Self-Host Your Own Vectorizer Service
+## Self-Host Your Own Service
 
-Anyone can host Rustorizer as a web workbench + JSON/Multipart SVG API.
-
-### Option 1: Docker / Docker Compose (Recommended)
+### Option 1: Docker / Docker Compose
 
 ```bash
 docker compose up -d --build
 ```
 
-Open `http://localhost:8080` (change port via `RUSTORIZER_PORT=3000 docker compose up -d`).
+Open `http://localhost:8080` for the website, or `http://localhost:8080/studio` for the interactive workbench. Change the host port with `RUSTORIZER_PORT=3000 docker compose up -d`.
 
-### Option 2: Bare Binary / VPS / Cloud Platform (Fly.io, Render, Railway, systemd)
+### Option 2: Bare Binary / VPS / Cloud Platform
 
 ```bash
 cargo build --release --workspace
 VECTOR_API_BIND=0.0.0.0:8080 ./target/release/vector-api
 ```
 
-Or using the unified CLI:
+Or via the CLI:
 
 ```bash
 rustorizer ui --host 0.0.0.0 --port 8080
 ```
 
-- Automatically reads `VECTOR_API_BIND` (e.g. `0.0.0.0:8080`) or `PORT` (for PaaS providers).
-- Example reverse proxy (Caddy):
-  ```caddyfile
-  vector.yourdomain.com {
-      reverse_proxy 127.0.0.1:8080
-  }
-  ```
+`vector-api` checks `VECTOR_API_BIND`, then `PORT` (`0.0.0.0:$PORT`), and defaults to `127.0.0.1:8080`.
+
+Reverse proxy example (Caddy):
+
+```caddyfile
+vector.yourdomain.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
 
 ---
 
 ## HTTP API Reference
 
-Max upload / JSON body size: **20 MB** (CORS enabled).
+Max upload / JSON body size: 20 MB (CORS enabled).
 
-- `GET /` — Browser Studio UI (`studio.html`)
-- `GET /health` — Health check (`{"status":"ok","version":"0.1.0"}`)
-- `POST /v1/vectorize` — `multipart/form-data` (`file` + optional `options` JSON field)
-- `POST /v1/vectorize/json` — JSON body:
+- `GET /`: project website (`web/index.html`)
+- `GET /studio`: interactive PNG-to-SVG workbench (`web/studio.html`)
+- `GET /health`: health check (`{"status":"ok","version":"0.1.0"}`)
+- `POST /v1/vectorize`: `multipart/form-data` (`file` and optional `options` JSON)
+- `POST /v1/vectorize/json`: JSON body:
   ```json
   {
     "image_base64": "<base64 or data URI>",
@@ -102,16 +125,10 @@ Max upload / JSON body size: **20 MB** (CORS enabled).
     }
   }
   ```
-- `POST /v1/palettes` — Suggested color palettes (`{"image_base64":"...","counts":[4,8,12]}`)
+- `POST /v1/palettes`: palette suggestions (`{"image_base64":"...","counts":[4,8,12]}`)
 
 ---
 
-## Workspace Architecture
-
-- `crates/vector-core` — CIEDE2000 quantization, MRF edge denoising, accent recovery, anti-aliasing fringe merging, planar/overlap/centerline topology, corridor smoothing, Potrace + Schneider Bezier curve fitting, primitive adaptation (`<circle>`, triangles, squares, rectangles, ellipses), and `<mask>` + `<filter>` (`feGaussianBlur` + `feTurbulence` + `feBlend`) gradient mesh rendering.
-- `crates/vector-cli` — CLI binary (`rustorizer` and `vector-cli`) with `resvg`/`tiny-skia` self-benchmarking and `--benchmark-suite`.
-- `crates/vector-api` — Axum HTTP API and embedded web workbench (`studio.html`).
-
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+MIT License. See [LICENSE](LICENSE).

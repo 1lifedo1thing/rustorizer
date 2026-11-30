@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-vector-core = { path = "../vector-core" }
+vector-core = { path = "../../engine" }
 axum.workspace = true
 base64.workspace = true
 serde.workspace = true

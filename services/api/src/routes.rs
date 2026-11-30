@@ -2,83 +2,32 @@ use axum::{
     extract::Multipart,
     http::{header, StatusCode},
     response::{Html, IntoResponse, Response},
-    routing::{get, post},
-    Json, Router,
+    Json,
 };
 use base64::Engine;
-use serde::{Deserialize, Serialize};
-use tower_http::cors::CorsLayer;
-use tower_http::limit::RequestBodyLimitLayer;
-use vector_core::color::Rgb8;
-use vector_core::config::VectorizeConfig;
 use vector_core::{suggest_palette_candidates_bytes, vectorize_bytes};
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-pub struct ApiOptions {
-    #[serde(flatten)]
-    pub config: VectorizeConfig,
-    pub format: OutputFormat,
+use crate::models::{
+    ApiOptions, ErrorResponse, HealthResponse, JsonVectorizeRequest, OutputFormat, PaletteRequest,
+    PaletteResponse,
+};
+
+pub async fn site_index() -> Html<&'static str> {
+    Html(include_str!("../../../web/index.html"))
 }
 
-#[derive(Deserialize, Default, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum OutputFormat {
-    #[default]
-    Json,
-    Svg,
+pub async fn studio_page() -> Html<&'static str> {
+    Html(include_str!("../../../web/studio.html"))
 }
 
-#[derive(Deserialize)]
-pub struct JsonVectorizeRequest {
-    pub image_base64: String,
-    #[serde(default)]
-    pub options: ApiOptions,
+pub async fn health() -> Json<HealthResponse> {
+    Json(HealthResponse {
+        status: "ok",
+        version: env!("CARGO_PKG_VERSION"),
+    })
 }
 
-#[derive(Deserialize)]
-pub struct PaletteRequest {
-    pub image_base64: String,
-    #[serde(default = "default_palette_counts")]
-    pub counts: Vec<usize>,
-}
-
-fn default_palette_counts() -> Vec<usize> {
-    vec![4, 8, 12, 16, 24]
-}
-
-#[derive(Serialize)]
-struct PaletteResponse {
-    palettes: Vec<Vec<Rgb8>>,
-}
-
-#[derive(Serialize)]
-struct HealthResponse {
-    status: &'static str,
-    version: &'static str,
-}
-
-#[derive(Serialize)]
-struct ErrorResponse {
-    error: String,
-}
-
-pub fn build_router() -> Router {
-    Router::new()
-        .route("/", get(studio_index))
-        .route("/health", get(health))
-        .route("/v1/vectorize", post(vectorize_multipart))
-        .route("/v1/vectorize/json", post(vectorize_json))
-        .route("/v1/palettes", post(palettes_json))
-        .layer(RequestBodyLimitLayer::new(20 * 1024 * 1024))
-        .layer(CorsLayer::permissive())
-}
-
-async fn studio_index() -> Html<&'static str> {
-    Html(include_str!("studio.html"))
-}
-
-async fn palettes_json(Json(req): Json<PaletteRequest>) -> Response {
+pub async fn palettes_json(Json(req): Json<PaletteRequest>) -> Response {
     let b64 = req
         .image_base64
         .split_once(',')
@@ -115,14 +64,7 @@ async fn palettes_json(Json(req): Json<PaletteRequest>) -> Response {
     }
 }
 
-async fn health() -> Json<HealthResponse> {
-    Json(HealthResponse {
-        status: "ok",
-        version: env!("CARGO_PKG_VERSION"),
-    })
-}
-
-async fn vectorize_json(Json(req): Json<JsonVectorizeRequest>) -> Response {
+pub async fn vectorize_json(Json(req): Json<JsonVectorizeRequest>) -> Response {
     let b64 = req
         .image_base64
         .split_once(',')
@@ -142,7 +84,7 @@ async fn vectorize_json(Json(req): Json<JsonVectorizeRequest>) -> Response {
     run_vectorize_response(bytes, req.options).await
 }
 
-async fn vectorize_multipart(mut multipart: Multipart) -> Response {
+pub async fn vectorize_multipart(mut multipart: Multipart) -> Response {
     let mut image_bytes: Option<Vec<u8>> = None;
     let mut options = ApiOptions::default();
 
@@ -224,10 +166,4 @@ async fn run_vectorize_response(bytes: Vec<u8>, options: ApiOptions) -> Response
         )
             .into_response(),
     }
-}
-
-pub async fn serve(bind: &str) -> std::io::Result<()> {
-    let listener = tokio::net::TcpListener::bind(bind).await?;
-    println!("Rustorizer listening on http://{bind}");
-    axum::serve(listener, build_router()).await
 }

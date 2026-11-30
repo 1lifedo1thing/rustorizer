@@ -32,6 +32,18 @@ async fn health_and_json_vectorize_endpoints_work() {
     assert_eq!(ui_status, StatusCode::OK);
     assert!(ui_body.contains("Rustorizer"), "{ui_body}");
 
+    let (studio_status, studio_body) = call_app(
+        &mut app,
+        Request::builder()
+            .method("GET")
+            .uri("/studio")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(studio_status, StatusCode::OK);
+    assert!(studio_body.contains("Pipeline Settings"), "{studio_body}");
+
     let (status, body) = call_app(
         &mut app,
         Request::builder()

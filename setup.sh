@@ -57,7 +57,7 @@ fi
 
 if [ "$INSTALL_CLI" -eq 1 ]; then
   echo "==> Installing rustorizer CLI to Cargo bin..."
-  cargo install --path crates/vector-cli --locked
+  cargo install --path services/cli --locked
 fi
 
 echo ""

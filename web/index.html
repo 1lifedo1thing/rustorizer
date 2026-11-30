@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <title>Rustorizer - Open-source raster to SVG vectorizer</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface-1: #efefef;
+      --surface-2: #e8e8e8;
+      --surface-3: #e5e5e5;
+      --text: #000000;
+      --text-alt: #5f5f5f;
+      --text-muted: #8a8a8a;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #000000;
+        --surface-1: #121212;
+        --surface-2: #181818;
+        --surface-3: #1f1f1f;
+        --text: #ffffff;
+        --text-alt: #efefef;
+        --text-muted: #8a8a8a;
+        color-scheme: dark;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #000000;
+      --surface-1: #121212;
+      --surface-2: #181818;
+      --surface-3: #1f1f1f;
+      --text: #ffffff;
+      --text-alt: #efefef;
+      --text-muted: #8a8a8a;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    html {
+      min-height: 100%;
+      min-height: 100dvh;
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--text);
+      overscroll-behavior: none;
+    }
+    body {
+      min-height: 100%;
+      min-height: 100dvh;
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 16px;
+      line-height: 1.6;
+      overscroll-behavior: none;
+    }
+    :focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      html { scroll-behavior: auto; }
+    }
+    a { color: inherit; text-decoration: none; }
+    .container {
+      width: 100%;
+      max-width: 1280px;
+      margin-inline: auto;
+      padding-inline: clamp(20px, 4vw, 48px);
+    }
+    header {
+      background: var(--bg);
+      padding-block: 20px;
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      color: var(--text-alt);
+      font-size: 14px;
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 18px;
+      border: 0;
+      border-radius: 9999px;
+      font: 500 14px/1 inherit;
+      cursor: pointer;
+      transition: background-color .2s ease, opacity .2s ease;
+    }
+    .btn-primary { background: var(--text); color: var(--bg); }
+    .btn-primary:hover { opacity: .88; }
+    .btn-secondary { background: var(--surface-1); color: var(--text); }
+    .btn-secondary:hover { background: var(--surface-3); }
+    .btn-hero { padding: 12px 22px; }
+    main section {
+      padding-block: clamp(48px, 8vw, 96px);
+    }
+    .hero {
+      padding-top: clamp(40px, 8vw, 88px);
+    }
+    h1 {
+      font-size: clamp(2.1rem, 5vw, 3.6rem);
+      font-weight: 600;
+      line-height: 1.08;
+      letter-spacing: -0.02em;
+      max-width: 15ch;
+      margin: 0 0 20px 0;
+    }
+    .alt { color: var(--text-alt); }
+    .lead {
+      max-width: 58ch;
+      color: var(--text-alt);
+      font-size: clamp(1rem, 1.4vw, 1.125rem);
+      margin: 0 0 28px 0;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    h2 {
+      font-size: clamp(1.4rem, 2.5vw, 2rem);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin: 0 0 12px 0;
+    }
+    .section-sub {
+      color: var(--text-alt);
+      max-width: 60ch;
+      margin: 0 0 32px 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+    @media (min-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (min-width: 1024px) { .grid { grid-template-columns: repeat(3, 1fr); gap: 20px; } }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+    @media (min-width: 820px) { .grid-2 { grid-template-columns: repeat(2, 1fr); gap: 20px; } }
+    .card {
+      background: var(--surface-1);
+      border-radius: 14px;
+      padding: 24px;
+      transition: background-color .2s ease;
+    }
+    .card:hover { background: var(--surface-2); }
+    .card h3 {
+      font-size: 16px;
+      font-weight: 600;
+      margin: 0 0 8px 0;
+    }
+    .card p {
+      color: var(--text-alt);
+      font-size: 14px;
+      margin: 0;
+      max-width: 60ch;
+    }
+    .preview-box {
+      background: var(--surface-2);
+      border-radius: 10px;
+      height: 150px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 16px;
+    }
+    .code-wrap {
+      background: var(--surface-2);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-top: 14px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    pre {
+      margin: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text);
+      overflow-x: auto;
+      white-space: pre;
+    }
+    .copy-btn {
+      flex-shrink: 0;
+      padding: 7px 12px;
+      font-size: 12px;
+    }
+    .meta-line {
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--text-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    footer {
+      background: var(--bg);
+      padding-block: 48px 56px;
+      color: var(--text-alt);
+      font-size: 14px;
+    }
+    .foot-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    @media (max-width: 640px) {
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="/">Rustorizer</a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Output</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#host">Self-host</a>
+        <a href="https://github.com/dqev/rustorizer" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="btn btn-secondary" id="themeBtn" type="button">Theme</button>
+        <a class="btn btn-primary" href="/studio">Open Studio</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <h1>Raster images to SVG, <span class="alt">with clean nodes.</span></h1>
+        <p class="lead">Rustorizer converts PNG, JPEG, and WebP artwork into compact, editable vector files. Run it as a CLI tool, a local web workbench, or your own hosted API.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary btn-hero" href="/studio">Open Studio Workbench</a>
+          <a class="btn btn-secondary btn-hero" href="#host">Quick Setup</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <div class="container">
+        <h2>Built for clean paths</h2>
+        <p class="section-sub">Most tracers leave hundreds of extra Bezier curves on flat artwork. Rustorizer adapts output geometry to the shape.</p>
+        <div class="grid">
+          <article class="card">
+            <div class="preview-box" aria-hidden="true">
+              <svg width="180" height="100" viewBox="0 0 180 100">
+                <circle cx="52" cy="50" r="28" fill="#3a7afe"/>
+                <polygon points="128,22 158,76 98,76" fill="#fecb36"/>
+              </svg>
+            </div>
+            <h3>Primitive shape fitting</h3>
+            <p>Circles output a single circle element. Squares, rectangles, and triangles collapse noisy raster edges down to exact line vertices.</p>
+            <div class="meta-line">circle = 1 tag, triangle = 3 lines</div>
+          </article>
+
+          <article class="card">
+            <div class="preview-box" aria-hidden="true">
+              <svg width="180" height="100" viewBox="0 0 180 100">
+                <defs>
+                  <linearGradient id="demoGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#ffbd3f"/>
+                    <stop offset="55%" stop-color="#e0437f"/>
+                    <stop offset="100%" stop-color="#580fbd"/>
+                  </linearGradient>
+                </defs>
+                <rect x="44" y="18" width="92" height="64" rx="22" fill="url(#demoGrad)"/>
+              </svg>
+            </div>
+            <h3>Gradient and soft shading</h3>
+            <p>Smooth icons fit linear gradients, alpha masks, and blurred highlight overlays instead of slicing gradients into jagged color bands.</p>
+            <div class="meta-line">--preset gradient</div>
+          </article>
+
+          <article class="card">
+            <div class="preview-box" aria-hidden="true">
+              <svg width="180" height="100" viewBox="0 0 180 100">
+                <path d="M30 70 C55 20, 95 20, 115 55 C130 80, 145 30, 155 30" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+                <circle cx="30" cy="70" r="4" fill="currentColor"/>
+                <circle cx="115" cy="55" r="4" fill="currentColor"/>
+                <circle cx="155" cy="30" r="4" fill="currentColor"/>
+              </svg>
+            </div>
+            <h3>Planar boundaries and curves</h3>
+            <p>Corridor smoothing, tangent-constrained cubic fitting, and shared boundaries prevent hairline gaps between touching colors.</p>
+            <div class="meta-line">--algorithm no-overlap</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="container">
+        <h2>Project layout</h2>
+        <p class="section-sub">The repository separates the core vector engine from the HTTP microservice, CLI tool, and static web frontend.</p>
+        <div class="grid">
+          <article class="card">
+            <h3>engine/</h3>
+            <p>Pure Rust library (vector-core) grouped into three stages: pipeline (color, preprocess, quantize), geometry (topology, smooth, curve_fit, circle), and render (stack, svg).</p>
+            <div class="meta-line">engine/src/{pipeline,geometry,render}</div>
+          </article>
+
+          <article class="card">
+            <h3>services/api/</h3>
+            <p>Axum HTTP service (vector-api) exposing multipart and JSON endpoints, palette detection, health checks, and static pages.</p>
+            <div class="meta-line">POST /v1/vectorize, /v1/vectorize/json</div>
+          </article>
+
+          <article class="card">
+            <h3>services/cli/ and web/</h3>
+            <p>Single CLI binary (rustorizer) for direct image conversion, presets, benchmarks, and starting the web workbench from web/.</p>
+            <div class="meta-line">rustorizer logo.png | rustorizer ui</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="host">
+      <div class="container">
+        <h2>Run or host in minutes</h2>
+        <p class="section-sub">Install locally with Rust or host the HTTP API and workbench with Docker.</p>
+        <div class="grid-2">
+          <article class="card">
+            <h3>Local CLI and workbench</h3>
+            <p>Clone the repo and run setup.sh. Once installed, convert images from any directory or start the UI.</p>
+            <div class="code-wrap">
+              <pre id="cmdLocal">git clone https://github.com/dqev/rustorizer.git
+cd rustorizer
+./setup.sh
+rustorizer logo.png
+rustorizer ui</pre>
+              <button class="btn btn-secondary copy-btn" data-copy="cmdLocal" type="button">Copy</button>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Self-host with Docker</h3>
+            <p>Start the container on port 8080 and hit the HTML UI or POST /v1/vectorize directly from your app.</p>
+            <div class="code-wrap">
+              <pre id="cmdDocker">docker compose up -d --build
+curl -F file=@logo.png \
+  -F 'options={"format":"svg"}' \
+  http://localhost:8080/v1/vectorize -o logo.svg</pre>
+              <button class="btn btn-secondary copy-btn" data-copy="cmdDocker" type="button">Copy</button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-row">
+      <span>Rustorizer, MIT License</span>
+      <div class="nav-actions">
+        <a href="/studio">Studio</a>
+        <span>/</span>
+        <a href="/health">Health</a>
+        <span>/</span>
+        <a href="https://github.com/dqev/rustorizer" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    document.getElementById("themeBtn").addEventListener("click", () => {
+      const root = document.documentElement;
+      root.setAttribute("data-theme", root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+    });
+
+    document.querySelectorAll(".copy-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const target = document.getElementById(btn.getAttribute("data-copy"));
+        if (!target) return;
+        try {
+          await navigator.clipboard.writeText(target.textContent);
+          const orig = btn.textContent;
+          btn.textContent = "Copied";
+          setTimeout(() => { btn.textContent = orig; }, 1200);
+        } catch (_) {}
+      });
+    });
+  </script>
+</body>
+</html>

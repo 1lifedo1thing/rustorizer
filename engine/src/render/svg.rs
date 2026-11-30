@@ -469,7 +469,7 @@ pub fn render_svg_document_with_options(
     }
 }
 
-/// Ported from `CmpOutputSvg.svgRemoveDuplicates` (`bundle.js` L2981–3036).
+/// Ported from `CmpOutputSvg.svgRemoveDuplicates` (`bundle.js` L2981-3036).
 pub fn deduplicate_layer_paths(layers: &mut [VectorLayer]) {
     let mut seen: HashSet<String> = HashSet::new();
     for layer in layers.iter_mut().rev() {

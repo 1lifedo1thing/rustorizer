@@ -1,14 +1,10 @@
-pub mod centerline;
-pub mod circle;
-pub mod color;
-pub mod config;
-pub mod curve_fit;
-pub mod preprocess;
-pub mod quantize;
-pub mod smooth;
-pub mod stack;
-pub mod svg;
-pub mod topology;
+pub mod geometry;
+pub mod pipeline;
+pub mod render;
+
+pub use geometry::{centerline, circle, curve_fit, smooth, topology};
+pub use pipeline::{color, config, preprocess, quantize};
+pub use render::{stack, svg};
 
 use std::time::Instant;
 

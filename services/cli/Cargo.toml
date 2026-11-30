@@ -4,8 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
-vector-core = { path = "../vector-core" }
-vector-api = { path = "../vector-api" }
+vector-core = { path = "../../engine" }
+vector-api = { path = "../api" }
 clap.workspace = true
 image.workspace = true
 resvg.workspace = true

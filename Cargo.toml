@@ -1,8 +1,8 @@
 [workspace]
 members = [
-    "crates/vector-core",
-    "crates/vector-cli",
-    "crates/vector-api",
+    "engine",
+    "services/api",
+    "services/cli",
 ]
 resolver = "2"
 

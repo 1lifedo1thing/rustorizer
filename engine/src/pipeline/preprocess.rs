@@ -175,7 +175,7 @@ fn apply_drawing_thresholds(rgba: &mut [u8], opaque: &mut [bool], dt: DrawingThr
     }
 }
 
-/// Ported from `CmpBackground.removeBackground` (`bundle.js` L5234–5374) with CIEDE2000 matching.
+/// Ported from `CmpBackground.removeBackground` (`bundle.js` L5234-5374) with CIEDE2000 matching.
 fn remove_border_background(
     rgba: &mut [u8],
     opaque: &mut [bool],
