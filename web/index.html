@@ -85,6 +85,9 @@
             --stage-bar-soft: #ebebee;
             --stage-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.09);
             --link: #2563eb;
+            --badge-bg: rgba(75, 140, 240, 0.12);
+            --badge-bg-hover: rgba(75, 140, 240, 0.18);
+            --badge-text: #2563eb;
         }
 
         [data-theme="dark"] {
@@ -104,6 +107,9 @@
             --stage-bar-soft: #2b2b2f;
             --stage-shadow: 0 14px 34px -10px rgba(0, 0, 0, 0.45);
             --link: #7fb0f7;
+            --badge-bg: rgba(75, 140, 240, 0.16);
+            --badge-bg-hover: rgba(75, 140, 240, 0.24);
+            --badge-text: #81ACEC;
         }
 
         @font-face {
@@ -171,7 +177,7 @@
             align-items: center;
             justify-content: space-between;
             gap: 12px;
-            margin-bottom: 32px;
+            margin-bottom: 24px;
         }
 
         .brand-left {
@@ -259,6 +265,27 @@
         html:not([data-theme="dark"]) .theme-option-light,
         [data-theme="dark"] .theme-option-dark {
             color: var(--toggle-active-icon);
+        }
+
+        .update-badge {
+            display: inline-flex;
+            align-items: center;
+            max-width: 100%;
+            margin-bottom: 16px;
+            padding: 5px 13px;
+            border-radius: 9999px;
+            background-color: var(--badge-bg);
+            color: var(--badge-text);
+            font-size: 13px;
+            line-height: 18px;
+            font-weight: 550;
+            font-variation-settings: "wght" 550;
+            text-decoration: none;
+            transition: background-color 0.2s ease, color 0.2s ease;
+        }
+
+        .update-badge:hover {
+            background-color: var(--badge-bg-hover);
         }
 
         .copy {
@@ -586,6 +613,8 @@
                 </span>
             </button>
         </header>
+
+        <a href="/changelog" class="update-badge">New fixes &middot; Sync your repo &rarr;</a>
 
         <div class="copy">
             <p><span class="bold">Turn PNG, JPEG, and WebP images into clean SVGs.</span></p>
