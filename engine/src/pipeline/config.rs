@@ -120,6 +120,15 @@ impl Default for PaintByNumbersConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GradientFit {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OutputSizeSpec {
     pub width: f64,
@@ -171,6 +180,7 @@ pub struct VectorizeConfig {
     pub mrf_denoise: bool,
     pub accent_recovery: bool,
     pub fit_gradients: bool,
+    pub gradient_fit: GradientFit,
     pub target_max_bytes: Option<usize>,
     pub paint_by_numbers: Option<PaintByNumbersConfig>,
     pub debug_xray: bool,
@@ -211,11 +221,23 @@ impl Default for VectorizeConfig {
             mrf_denoise: true,
             accent_recovery: true,
             fit_gradients: false,
+            gradient_fit: GradientFit::Auto,
             target_max_bytes: None,
             paint_by_numbers: None,
             debug_xray: false,
             standalone_xml: false,
             output_size: None,
+        }
+    }
+}
+
+impl VectorizeConfig {
+    /// Resolve gradient fitting behavior while keeping legacy `fit_gradients: true` support.
+    pub fn resolved_gradient_fit(&self) -> GradientFit {
+        if self.fit_gradients {
+            GradientFit::On
+        } else {
+            self.gradient_fit
         }
     }
 }

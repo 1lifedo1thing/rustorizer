@@ -1014,12 +1014,22 @@
               </div>
             </div>
 
+            <div class="field">
+              <label for="gradSel">Fit gradients</label>
+              <div class="select-wrap">
+                <select id="gradSel">
+                  <option value="auto" selected>Auto (detect)</option>
+                  <option value="on">On</option>
+                  <option value="off">Off</option>
+                </select>
+              </div>
+            </div>
+
             <div class="checks">
               <label class="check-item">Circle detection <input id="circleChk" type="checkbox" checked></label>
               <label class="check-item">Emit &lt;circle&gt; <input id="emitCircleChk" type="checkbox" checked></label>
               <label class="check-item">MRF edge refinement <input id="mrfChk" type="checkbox" checked></label>
               <label class="check-item">Accent recovery <input id="accentChk" type="checkbox" checked></label>
-              <label class="check-item">Fit gradients <input id="gradChk" type="checkbox"></label>
               <label class="check-item">2x EPX upscale <input id="up2Chk" type="checkbox"></label>
               <label class="check-item">Remove background <input id="rmBgChk" type="checkbox"></label>
               <label class="check-item">Paint by numbers <input id="pbnChk" type="checkbox"></label>
@@ -1182,7 +1192,8 @@
         emit_circle_primitives: el("emitCircleChk").checked,
         mrf_denoise: el("mrfChk").checked,
         accent_recovery: el("accentChk").checked,
-        fit_gradients: el("gradChk").checked,
+        gradient_fit: el("gradSel").value,
+        fit_gradients: el("gradSel").value === "on",
         upscale_2x: el("up2Chk").checked,
         remove_background: el("rmBgChk").checked,
         debug_xray: el("xrayChk").checked,
@@ -1256,7 +1267,8 @@
         const doc = data.document;
         state.lastSvg = doc.svg;
         el("svgLayer").innerHTML = doc.svg;
-        el("svgDims").textContent = `${doc.width}×${doc.height} (${doc.viewbox})`;
+        const catLabel = data.detected_category ? ` · ${data.detected_category.replace(/_/g, " ")}` : "";
+        el("svgDims").textContent = `${doc.width}×${doc.height} (${doc.viewbox})${catLabel}`;
 
         const segs = doc.layers.reduce(
           (acc, l) => acc + l.paths.reduce((s, p) => s + p.segment_count, 0),
@@ -1463,15 +1475,15 @@
       el("minAreaNum").value = p.minArea;
       el("deAaSel").value = p.deAa;
       el("noiseSel").value = p.noise;
-      el("gradChk").checked = p.grad;
+      el("gradSel").value = p.grad;
       el("mrfChk").checked = p.mrf;
       syncRanges();
       if (state.file) vectorizeFile();
     }
-    el("presetClipart").addEventListener("click", () => applyPreset({ model: "clipart", algo: "overlap", overlap: 2, tol: 18, minArea: 5, deAa: "smart", noise: "off", grad: false, mrf: true }));
-    el("presetGradient").addEventListener("click", () => applyPreset({ model: "photo", algo: "overlap", overlap: 2, tol: 22, minArea: 4, deAa: "off", noise: "off", grad: true, mrf: true }));
-    el("presetPhoto").addEventListener("click", () => applyPreset({ model: "photo", algo: "overlap", overlap: 2, tol: 8, minArea: 4, deAa: "off", noise: "off", grad: false, mrf: true }));
-    el("presetLine").addEventListener("click", () => applyPreset({ model: "drawing", algo: "overlap", overlap: 3, tol: 20, minArea: 5, deAa: "smart", noise: "off", grad: false, mrf: true }));
+    el("presetClipart").addEventListener("click", () => applyPreset({ model: "clipart", algo: "overlap", overlap: 2, tol: 18, minArea: 5, deAa: "smart", noise: "off", grad: "off", mrf: true }));
+    el("presetGradient").addEventListener("click", () => applyPreset({ model: "photo", algo: "overlap", overlap: 2, tol: 22, minArea: 4, deAa: "off", noise: "off", grad: "on", mrf: true }));
+    el("presetPhoto").addEventListener("click", () => applyPreset({ model: "photo", algo: "overlap", overlap: 2, tol: 8, minArea: 4, deAa: "off", noise: "off", grad: "off", mrf: true }));
+    el("presetLine").addEventListener("click", () => applyPreset({ model: "drawing", algo: "overlap", overlap: 3, tol: 20, minArea: 5, deAa: "smart", noise: "off", grad: "off", mrf: true }));
 
     document.querySelectorAll("aside select, aside input").forEach((inp) => {
       inp.addEventListener("change", () => { if (state.file) vectorizeFile(); });

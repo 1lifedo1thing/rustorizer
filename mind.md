@@ -24,36 +24,41 @@ vector/
 Input Bytes (PNG/JPEG/WebP/BMP/GIF)
   |  image::load_from_memory() -> RgbaImage
   v
-1. Preprocess (`engine/src/pipeline/preprocess.rs::preprocess_image`)
+1. Detect Image Type & Regions (`engine/src/pipeline/detect.rs::analyze_image`)
+   - Measures flat-area coverage, 1px/4px gradient smoothness, edge density, stroke thickness, 5-bit color buckets, and an 8x8 spatial tile map
+   - Classifies into `SimpleShapes`, `Screenshot`, `LineArt`, `Gradient`, `MeshGradient`, `MixedFlatAndGradient`, `Illustration`, or `Photo`
+   - Recommends settings automatically (enables gradient fitting on gradient / mesh / mixed regions; compares top two candidates when confidence is uncertain)
+  |  ImageDetection + recommended VectorizeConfig
+  v
+2. Preprocess (`engine/src/pipeline/preprocess.rs::preprocess_image_with_detection`)
    - Crop (`CropRect`), integer downscale (`step_filter`), EPX/Scale2x (`upscale_2x`/`4x`)
    - Alpha threshold (`alpha_threshold` / `replace_transparency`), `chroma_key`, border flood-fill `remove_background`
    - Optional `drawing_thresholds`, Gaussian blur, bilateral `noise_reduction`
-   - Gradient-safe flat-surface noise stabilization (`stabilize_flat_surfaces`)
-   - Anti-aliased edge snapping (`snap_antialiased_edges`)
+   - Gradient-safe flat-surface noise stabilization (`stabilize_flat_surfaces`, skipping gradient tiles)
+   - Anti-aliased edge snapping (`snap_antialiased_edges`, skipping gradient regions)
   |  PreprocessedImage
   v
-2. Color Classification & Quantization (`engine/src/pipeline/quantize.rs::quantize_image`)
-   - 5-bit RGB histogram with Boyer-Moore majority mode (`engine/src/pipeline/color.rs::build_5bit_histogram`)
-   - Image type classification (`DetectedImageKind`: `FlatGraphic`, `ScreenshotOrNoisyFlat`, `Illustration`, `SmoothGradient`, `Photo`)
-   - Surface-aware Lab peak extraction + compact accent check OR weighted Lab K-means (gradients/photos)
-   - MRF edge label disambiguation (`refine_edge_labels_mrf`)
-   - Spatial fringe/ringing absorption + interior-mode fill refinement
+3. Color Reduction (`engine/src/pipeline/quantize.rs`, `surface_reduce.rs`)
+   - Parallel Boyer-Moore 5-bit RGB histogram (`engine/src/pipeline/color.rs::build_5bit_histogram`)
+   - Region-hybrid palette (surface fills + K-means stops for mixed images), Lab peak extraction, weighted Lab K-means
+   - Parallel MRF edge label disambiguation (`refine_edge_labels_mrf`)
+   - Multi-pass spatial fringe/ringing absorption + interior-mode fill refinement (`surface_reduce.rs`)
   |  QuantizedImage
   v
-3. Topology & Region Cleanup (`engine/src/geometry/topology.rs::build_region_map`)
+4. Topology & Region Cleanup (`engine/src/geometry/topology.rs::build_region_map`)
    - 4-connected component labeling (Union-Find)
    - Prune islands `< min_area` into longest-border opaque neighbor (CIEDE2000 tie-break)
   |  RegionMap
   v
-4. Vector Assembly & SVG Rendering (`engine/src/render/stack.rs::assemble_vector_document_full`)
-   - Layer routing by `Algorithm`: `Overlap`, `Merge`, `NoOverlap`, `Single`, `StrokedSingle`, `Border`, `Contour`, `Centerline`
+5. Curve, Line & Layer Assembly (`engine/src/geometry/`, `engine/src/render/`)
+   - Layer routing by `Algorithm`: `Overlap`, `Merge`, `NoOverlap`, `Single`, `StrokedSingle`, `Border`, `Contour`, `Centerline` (`stack.rs`)
    - Loop / planar arc extraction (`extract_mask_loops`, `extract_planar_arcs`)
    - Potrace corridor smoothing (`smooth.rs::smooth_boundary_chain`)
-   - Circle/ellipse fit (`circle.rs`), TLS straight-run & corner recovery, cubic Bezier fitting (`curve_fit.rs`)
-   - Optional gradient/mesh fitting (`fit_layer_gradients`, `build_mesh_gradient_layers`), `<circle>` export, PBN labels, X-ray
+   - Circle/ellipse fit (`circle.rs`), TLS straight-run & corner recovery (`line_trace.rs`), cubic Bezier fitting (`curve_fit.rs`)
+   - Automatic gradient & mesh fitting (`gradient.rs`, `mesh.rs`), PBN labels & `<circle>` extraction (`extras.rs`)
    - `10x` coordinate SVG serialization (`svg.rs::render_svg_document_with_options`)
    - Target byte budget optimization (`lib.rs::vectorize_rgba` when `target_max_bytes` is set)
-  |  VectorizeResult (synchronized active `colors` + `VectorDocument` + stage timings)
+  |  VectorizeResult (synchronized active `colors` + `VectorDocument` + `detected_category` + timings)
 ```
 
 ## Workspace Dependencies
@@ -71,8 +76,8 @@ Input Bytes (PNG/JPEG/WebP/BMP/GIF)
 ## How to Run Tests & Benchmarks
 
 * Core layered tests (debug): `cargo test --offline -p vector-core`
-  * Specific layer: `cargo test --offline -p vector-core --test <layer>` (`unit`, `integration`, `pipeline_e2e`, `regression`, `hardest_cases`, `performance`)
-* Stress & scaling SLAs (release): `cargo test --offline --release -p vector-core --test hardest_cases --test performance -- --nocapture`
+  * Specific layer: `cargo test --offline -p vector-core --test <layer>` (`unit`, `integration`, `detection`, `pipeline_e2e`, `regression`, `hardest_cases`, `performance`)
+* Stress, detection & scaling SLAs (release): `cargo test --offline --release -p vector-core --test detection --test hardest_cases --test performance -- --nocapture`
 * Full workspace (core + API + CLI): `cargo test --offline --workspace`
 * Strict code-health check: `RUSTFLAGS="-W unused -W dead_code -W unreachable-pub" cargo check --offline --workspace --all-targets`
 * Quality benchmark suite (4 synthetic reference cases): `cargo run --offline --release -p vector-cli --bin rustorizer -- --benchmark-suite`

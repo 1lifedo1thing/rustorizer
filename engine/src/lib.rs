@@ -2,9 +2,9 @@ pub mod geometry;
 pub mod pipeline;
 pub mod render;
 
-pub use geometry::{centerline, circle, curve_fit, smooth, topology};
-pub use pipeline::{color, config, preprocess, quantize};
-pub use render::{stack, svg};
+pub use geometry::{centerline, circle, curve_fit, line_trace, smooth, topology};
+pub use pipeline::{color, config, detect, preprocess, quantize, surface_reduce};
+pub use render::{extras, gradient, mesh, stack, svg};
 
 use std::time::Instant;
 
@@ -14,9 +14,10 @@ use thiserror::Error;
 
 use crate::color::Rgb8;
 use crate::config::VectorizeConfig;
-use crate::preprocess::{preprocess_image, PreprocessedImage};
-use crate::quantize::{quantize_image, suggest_palette_candidates, ColorGroup};
-use crate::stack::assemble_vector_document_full;
+use crate::detect::{analyze_image, recommend_config, ImageCategory, ImageDetection};
+use crate::preprocess::{preprocess_image, preprocess_image_with_detection, PreprocessedImage};
+use crate::quantize::{quantize_image_with_detection, suggest_palette_candidates, ColorGroup};
+use crate::stack::assemble_vector_document_scored;
 use crate::svg::{PaintByNumbersLabel, VectorDocument};
 use crate::topology::build_region_map;
 
@@ -43,6 +44,8 @@ pub struct VectorizeResult {
     pub colors: Vec<ColorGroup>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paint_by_numbers_labels: Vec<PaintByNumbersLabel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_category: Option<ImageCategory>,
     pub timings: PipelineTimings,
 }
 
@@ -64,9 +67,10 @@ pub fn vectorize_bytes(bytes: &[u8], cfg: &VectorizeConfig) -> Result<VectorizeR
 fn run_from_pre(
     pre: &PreprocessedImage,
     cfg: &VectorizeConfig,
-) -> (VectorDocument, Vec<ColorGroup>, Vec<PaintByNumbersLabel>, f64, f64, f64) {
+    detection: Option<&ImageDetection>,
+) -> (VectorDocument, Vec<ColorGroup>, Vec<PaintByNumbersLabel>, f64, f64, f64, f64) {
     let t1 = Instant::now();
-    let quant = quantize_image(pre, cfg);
+    let quant = quantize_image_with_detection(pre, cfg, detection);
     let quantize_ms = t1.elapsed().as_secs_f64() * 1000.0;
 
     let t2 = Instant::now();
@@ -74,7 +78,8 @@ fn run_from_pre(
     let topology_ms = t2.elapsed().as_secs_f64() * 1000.0;
 
     let t3 = Instant::now();
-    let (document, pbn_labels) = assemble_vector_document_full(Some(pre), &quant, &regions, cfg);
+    let (document, pbn_labels, recon_mse) =
+        assemble_vector_document_scored(Some(pre), &quant, &regions, cfg);
     let vectorize_ms = t3.elapsed().as_secs_f64() * 1000.0;
 
     let mut active_counts = vec![0u32; quant.groups.len()];
@@ -98,7 +103,7 @@ fn run_from_pre(
     }
     colors.retain(|g| g.pixel_count > 0);
 
-    (document, colors, pbn_labels, quantize_ms, topology_ms, vectorize_ms)
+    (document, colors, pbn_labels, quantize_ms, topology_ms, vectorize_ms, recon_mse)
 }
 
 /// Vectorize an RGBA image buffer end-to-end.
@@ -108,32 +113,73 @@ pub fn vectorize_rgba(img: &RgbaImage, cfg: &VectorizeConfig) -> Result<Vectoriz
     }
     let t_start = Instant::now();
 
-    let t0 = Instant::now();
-    let pre = preprocess_image(img, cfg);
-    let preprocess_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let detection = analyze_image(img, cfg);
+    let (primary_cfg, alt_cfg) = recommend_config(cfg, &detection);
 
-    let (mut document, mut colors, mut paint_by_numbers_labels, mut quantize_ms, mut topology_ms, mut vectorize_ms) =
-        run_from_pre(&pre, cfg);
+    let t0 = Instant::now();
+    let pre = preprocess_image_with_detection(img, &primary_cfg, Some(&detection));
+    let mut preprocess_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let (
+        mut document,
+        mut colors,
+        mut paint_by_numbers_labels,
+        mut quantize_ms,
+        mut topology_ms,
+        mut vectorize_ms,
+        recon_mse,
+    ) = run_from_pre(&pre, &primary_cfg, Some(&detection));
+
+    // When pre-trace detection is uncertain, compare the alternative strategy and pick the
+    // cleaner lower-error reconstruction.
+    if cfg.target_max_bytes.is_none() {
+        if let Some(alt_c) = alt_cfg {
+            let alt_det = detection.uncertain_alternative.map(|alt_cat| ImageDetection {
+                category: alt_cat,
+                confidence: 1.0,
+                uncertain_alternative: None,
+                metrics: detection.metrics.clone(),
+                tiles: detection.tiles.clone(),
+            });
+            let t_ap = Instant::now();
+            let alt_pre = preprocess_image_with_detection(img, &alt_c, alt_det.as_ref());
+            preprocess_ms += t_ap.elapsed().as_secs_f64() * 1000.0;
+
+            let (ad, ac, ap, aq, at, av, amse) =
+                run_from_pre(&alt_pre, &alt_c, alt_det.as_ref());
+            quantize_ms += aq;
+            topology_ms += at;
+            vectorize_ms += av;
+
+            let primary_score = recon_mse + (colors.len() as f64) * 8.0;
+            let alt_score = amse + (ac.len() as f64) * 8.0;
+            if alt_score + 4.0 < primary_score {
+                document = ad;
+                colors = ac;
+                paint_by_numbers_labels = ap;
+            }
+        }
+    }
 
     if let Some(max_bytes) = cfg.target_max_bytes {
         if document.svg.len() > max_bytes {
-            let mut try_cfg = cfg.clone();
-            let base_tol = cfg.curve_error_tol.unwrap_or(0.65);
+            let mut try_cfg = primary_cfg.clone();
+            let base_tol = primary_cfg.curve_error_tol.unwrap_or(0.65);
             let schedules: [(f32, f32, u8); 5] = [
-                (base_tol.max(1.1), cfg.min_area.max(12.0), 0),
-                (base_tol.max(1.8), cfg.min_area.max(24.0), 10),
-                (base_tol.max(2.6), cfg.min_area.max(48.0), 20),
-                (base_tol.max(3.6), cfg.min_area.max(96.0), 32),
-                (base_tol.max(5.0), cfg.min_area.max(180.0), 45),
+                (base_tol.max(1.1), primary_cfg.min_area.max(12.0), 0),
+                (base_tol.max(1.8), primary_cfg.min_area.max(24.0), 10),
+                (base_tol.max(2.6), primary_cfg.min_area.max(48.0), 20),
+                (base_tol.max(3.6), primary_cfg.min_area.max(96.0), 32),
+                (base_tol.max(5.0), primary_cfg.min_area.max(180.0), 45),
             ];
             for &(err_tol, min_area, tol_boost) in &schedules {
                 try_cfg.curve_error_tol = Some(err_tol);
                 try_cfg.min_area = min_area;
-                try_cfg.tolerance = cfg.tolerance.saturating_add(tol_boost).min(85);
+                try_cfg.tolerance = primary_cfg.tolerance.saturating_add(tol_boost).min(85);
                 if tol_boost > 0 && try_cfg.overlap_px > 1 {
                     try_cfg.overlap_px = 1;
                 }
-                let (d, c, p, qms, tms, vms) = run_from_pre(&pre, &try_cfg);
+                let (d, c, p, qms, tms, vms, _) = run_from_pre(&pre, &try_cfg, Some(&detection));
                 quantize_ms += qms;
                 topology_ms += tms;
                 vectorize_ms += vms;
@@ -155,6 +201,7 @@ pub fn vectorize_rgba(img: &RgbaImage, cfg: &VectorizeConfig) -> Result<Vectoriz
         document,
         colors,
         paint_by_numbers_labels,
+        detected_category: Some(detection.category),
         timings: PipelineTimings {
             preprocess_ms,
             quantize_ms,

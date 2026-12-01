@@ -5,7 +5,8 @@ use clap::{Parser, ValueEnum};
 use resvg::usvg;
 use tiny_skia::Pixmap;
 use vector_core::config::{
-    Algorithm, DeAntialiasing, Model, NoiseReduction, PaintByNumbersConfig, VectorizeConfig,
+    Algorithm, DeAntialiasing, GradientFit, Model, NoiseReduction, PaintByNumbersConfig,
+    VectorizeConfig,
 };
 use vector_core::vectorize_bytes;
 
@@ -189,6 +190,9 @@ struct Args {
 
     #[arg(long, default_value_t = false)]
     fit_gradients: bool,
+
+    #[arg(long, default_value_t = false)]
+    no_fit_gradients: bool,
 
     #[arg(long)]
     target_max_bytes: Option<usize>,
@@ -505,6 +509,7 @@ fn build_config_from_args(args: &Args) -> VectorizeConfig {
                 cfg.min_area = 5.0;
                 cfg.deantialiasing = DeAntialiasing::Smart;
                 cfg.fit_gradients = false;
+                cfg.gradient_fit = GradientFit::Off;
             }
             CliPreset::Gradient => {
                 cfg.model = Model::Photo;
@@ -514,6 +519,7 @@ fn build_config_from_args(args: &Args) -> VectorizeConfig {
                 cfg.min_area = 4.0;
                 cfg.deantialiasing = DeAntialiasing::Off;
                 cfg.fit_gradients = true;
+                cfg.gradient_fit = GradientFit::On;
             }
             CliPreset::Photo => {
                 cfg.model = Model::Photo;
@@ -523,6 +529,7 @@ fn build_config_from_args(args: &Args) -> VectorizeConfig {
                 cfg.min_area = 4.0;
                 cfg.deantialiasing = DeAntialiasing::Off;
                 cfg.fit_gradients = false;
+                cfg.gradient_fit = GradientFit::Off;
             }
             CliPreset::Line => {
                 cfg.model = Model::Drawing;
@@ -532,6 +539,7 @@ fn build_config_from_args(args: &Args) -> VectorizeConfig {
                 cfg.min_area = 5.0;
                 cfg.deantialiasing = DeAntialiasing::Smart;
                 cfg.fit_gradients = false;
+                cfg.gradient_fit = GradientFit::Off;
             }
         }
     }
@@ -564,6 +572,10 @@ fn build_config_from_args(args: &Args) -> VectorizeConfig {
     cfg.mrf_denoise = !args.no_mrf_denoise;
     if args.fit_gradients {
         cfg.fit_gradients = true;
+        cfg.gradient_fit = GradientFit::On;
+    } else if args.no_fit_gradients {
+        cfg.fit_gradients = false;
+        cfg.gradient_fit = GradientFit::Off;
     }
     cfg.target_max_bytes = args.target_max_bytes;
     cfg.paint_by_numbers = args.paint_by_numbers.then_some(PaintByNumbersConfig {

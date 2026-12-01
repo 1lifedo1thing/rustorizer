@@ -2,7 +2,8 @@ use image::RgbaImage;
 use rayon::prelude::*;
 
 use crate::color::{ciede2000, Rgb8};
-use crate::config::{CropRect, DeAntialiasing, DrawingThresholds, NoiseReduction, VectorizeConfig};
+use crate::config::{CropRect, DeAntialiasing, DrawingThresholds, GradientFit, Model, NoiseReduction, VectorizeConfig};
+use crate::detect::{analyze_rgba_with_opaque, ImageCategory, ImageDetection};
 
 #[derive(Clone, Debug)]
 pub struct PreprocessedImage {
@@ -15,6 +16,16 @@ pub struct PreprocessedImage {
 /// Apply alpha thresholding, background flood-fill removal, optional scaling/blur,
 /// edge-preserving noise reduction, and anti-aliased edge snapping.
 pub fn preprocess_image(img: &RgbaImage, cfg: &VectorizeConfig) -> PreprocessedImage {
+    preprocess_image_with_detection(img, cfg, None)
+}
+
+/// Preprocess an RGBA image using optional pre-trace region classification so gradient
+/// areas are protected from quantization/AA stair-stepping while flat areas stay sharp.
+pub fn preprocess_image_with_detection(
+    img: &RgbaImage,
+    cfg: &VectorizeConfig,
+    detection: Option<&ImageDetection>,
+) -> PreprocessedImage {
     let mut width = img.width();
     let mut height = img.height();
     let mut rgba = img.as_raw().clone();
@@ -102,17 +113,65 @@ pub fn preprocess_image(img: &RgbaImage, cfg: &VectorizeConfig) -> PreprocessedI
         NoiseReduction::High => bilateral_filter(&mut rgba, &opaque, width, height, 2.5, 28.0),
     }
 
+    let owned_det;
+    let eff_det = match detection {
+        Some(d) if cfg.crop.is_none() && cfg.step_filter == 0 && !cfg.upscale_2x && !cfg.upscale_4x => {
+            Some(d)
+        }
+        _ => {
+            let opaque_cnt = opaque.iter().filter(|&&o| o).count() as u32;
+            owned_det = analyze_rgba_with_opaque(&rgba, &opaque, width, height, opaque_cnt);
+            Some(&owned_det)
+        }
+    };
+
+    let grad_mode = cfg.resolved_gradient_fit();
+    let skip_whole_for_grad_or_photo = matches!(cfg.model, Model::Photo)
+        || (grad_mode == GradientFit::On
+            && eff_det.is_some_and(|d| {
+                matches!(d.category, ImageCategory::Gradient | ImageCategory::MeshGradient)
+            }));
+
+    let grad_tile_mask: Option<Vec<bool>> = if grad_mode != GradientFit::Off {
+        eff_det.and_then(|d| {
+            if matches!(d.category, ImageCategory::MixedFlatAndGradient) && d.tiles.has_gradient_tiles()
+            {
+                let wi = width as usize;
+                let mut mask = vec![false; (width * height) as usize];
+                for y in 0..height {
+                    for x in 0..width {
+                        if d.tiles.is_gradient_pixel(x, y) {
+                            mask[y as usize * wi + x as usize] = true;
+                        }
+                    }
+                }
+                Some(mask)
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+
     if cfg.custom_palette.is_none()
         && cfg.drawing_thresholds.is_none()
         && cfg.tolerance > 0
         && cfg.noise_reduction == NoiseReduction::Off
-        && !matches!(cfg.model, crate::config::Model::Photo)
+        && !skip_whole_for_grad_or_photo
     {
-        stabilize_flat_surfaces(&mut rgba, &opaque, width, height);
-        stabilize_flat_surfaces(&mut rgba, &opaque, width, height);
+        stabilize_flat_surfaces(&mut rgba, &opaque, grad_tile_mask.as_deref(), width, height);
+        stabilize_flat_surfaces(&mut rgba, &opaque, grad_tile_mask.as_deref(), width, height);
     }
 
-    if cfg.deantialiasing != DeAntialiasing::Off && !cfg.fit_gradients && cfg.model != crate::config::Model::Photo {
+    let allow_aa = cfg.deantialiasing != DeAntialiasing::Off
+        && grad_mode != GradientFit::On
+        && !skip_whole_for_grad_or_photo;
+    let allow_mixed_aa = cfg.deantialiasing != DeAntialiasing::Off
+        && grad_mode == GradientFit::On
+        && grad_tile_mask.is_some();
+
+    if allow_aa || allow_mixed_aa {
         let strength = match cfg.deantialiasing {
             DeAntialiasing::Off => 0.0,
             DeAntialiasing::Min => 0.45,
@@ -121,8 +180,13 @@ pub fn preprocess_image(img: &RgbaImage, cfg: &VectorizeConfig) -> PreprocessedI
             DeAntialiasing::High | DeAntialiasing::Max => 1.0,
             DeAntialiasing::Smart => 0.9,
         };
-        snap_antialiased_edges(&mut rgba, &opaque, width, height, strength, 2);
-        snap_antialiased_edges(&mut rgba, &opaque, width, height, strength, 1);
+        let aa_skip = if allow_mixed_aa {
+            grad_tile_mask.as_deref()
+        } else {
+            None
+        };
+        snap_antialiased_edges(&mut rgba, &opaque, aa_skip, width, height, strength, 2);
+        snap_antialiased_edges(&mut rgba, &opaque, aa_skip, width, height, strength, 1);
     }
 
     PreprocessedImage {
@@ -523,7 +587,15 @@ fn bilateral_filter(rgba: &mut [u8], opaque: &[bool], w: u32, h: u32, sigma_s: f
 
 /// Detect anti-aliased edge pixels lying near linear RGB segments between opposite neighbors
 /// and snap them cleanly to their dominant side, eliminating halo/fringe bands.
-fn snap_antialiased_edges(rgba: &mut [u8], opaque: &[bool], w: u32, h: u32, strength: f32, radius: isize) {
+fn snap_antialiased_edges(
+    rgba: &mut [u8],
+    opaque: &[bool],
+    skip_mask: Option<&[bool]>,
+    w: u32,
+    h: u32,
+    strength: f32,
+    radius: isize,
+) {
     let min_dim = (radius as u32) * 2 + 1;
     if w < min_dim || h < min_dim || strength <= 0.0 {
         return;
@@ -551,7 +623,7 @@ fn snap_antialiased_edges(rgba: &mut [u8], opaque: &[bool], w: u32, h: u32, stre
             }
             for x in r_usize..(wi - r_usize) {
                 let idx = y * wi + x;
-                if !opaque[idx] {
+                if !opaque[idx] || skip_mask.is_some_and(|m| m[idx]) {
                     continue;
                 }
                 let off = idx * 4;
@@ -634,7 +706,13 @@ fn snap_antialiased_edges(rgba: &mut [u8], opaque: &[bool], w: u32, h: u32, stre
 
 /// Smooth low-amplitude compression/dither noise on flat surfaces while keeping sharp step
 /// edges (even subtle UI borders) and directional gradients completely untouched.
-fn stabilize_flat_surfaces(rgba: &mut [u8], opaque: &[bool], w: u32, h: u32) {
+fn stabilize_flat_surfaces(
+    rgba: &mut [u8],
+    opaque: &[bool],
+    skip_mask: Option<&[bool]>,
+    w: u32,
+    h: u32,
+) {
     if w < 5 || h < 5 {
         return;
     }
@@ -651,7 +729,7 @@ fn stabilize_flat_surfaces(rgba: &mut [u8], opaque: &[bool], w: u32, h: u32) {
             let y = yu as i32;
             for x in 0..wi {
                 let idx = (y * wi + x) as usize;
-                if !opaque[idx] {
+                if !opaque[idx] || skip_mask.is_some_and(|m| m[idx]) {
                     continue;
                 }
                 let coff = idx * 4;

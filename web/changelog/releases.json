@@ -5,6 +5,8 @@
     "date": "In progress",
     "title": "Smart color cleanup, straight lines, and 5x scaling speed",
     "added": [
+      "Automatic image-type and region detection classifies simple shapes, screenshots, line art, gradients, mesh gradients, illustrations, photos, and mixed canvases before tracing.",
+      "Auto gradient mode fits linear and mesh gradients automatically on first upload without clicking Fit gradients, while keeping Auto / On / Off controls in Studio and CLI (--fit-gradients / --no-fit-gradients).",
       "Automatic image-type detection separates flat graphics, screenshots, illustrations, gradients, and photos.",
       "Flat-surface noise stabilizer smooths PNG grain and compression blocks while keeping sharp edges and gradients untouched.",
       "Straight-line TLS fitting and corner recovery turn jagged polygon edges and stars into crisp lines without flattening curves.",

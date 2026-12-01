@@ -22,6 +22,13 @@ All notable changes to Rustorizer are documented in this file.
 - **Dead `0.0%` color entries (`engine/src/lib.rs`)**:
   - Synchronized returned `VectorizeResult.colors` pixel counts and percentages with `RegionMap` after `min_area` pruning so eliminated island colors are no longer reported.
 
+- **Pre-trace image & region detection + automatic gradient fitting (`engine/src/pipeline/detect.rs`, `web/studio.html`, `services/cli/src/lib.rs`)**:
+  - Replaced post-preprocess classification with fast pre-trace analysis (`analyze_image`, `ImageCategory`, `RegionTileGrid`) across 8 categories (`SimpleShapes`, `Screenshot`, `LineArt`, `Gradient`, `MeshGradient`, `MixedFlatAndGradient`, `Illustration`, `Photo`).
+  - Added `GradientFit` (`Auto`, `On`, `Off`) defaulting to `Auto` in engine, API, CLI (`--fit-gradients` / `--no-fit-gradients`), and Studio so uploaded gradients and mixed flat+gradient images fit gradients automatically on first render while keeping flat images strictly flat and preserving manual On/Off control.
+  - Added region-hybrid quantization (`extract_mixed_region_palette`), gradient-tile preprocessing guards, flat-step boundary guards in `merge_smooth_gradient_grid`, and reconstruction-scored tie-breaking when detection confidence is uncertain.
+- **Modular engine reorganization (`engine/src/`)**:
+  - Split monolithic files into focused single-responsibility modules: `pipeline/detect.rs`, `pipeline/surface_reduce.rs`, `geometry/line_trace.rs`, `render/gradient.rs`, `render/mesh.rs`, and `render/extras.rs`.
+  - Added `engine/tests/detection.rs` covering classification accuracy across all 8 types, mixed canvases, and default-vs-manual gradient benchmarks.
 - **Codebase guides (`mind.md`, `engine/mind.md`, `services/mind.md`, `web/mind.md`)**:
   - Documented workspace architecture, module responsibilities, end-to-end pipeline data flow, key data structures, dependencies, and test/benchmark commands.
 - **Layered test architecture (`engine/tests/`)**:

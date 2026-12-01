@@ -74,8 +74,23 @@ fn e2e_gradient_and_photo_modes_preserve_smooth_tonal_range() {
         }
     }
     let gr_default = run_staged_and_verify(&grad, Some(&grad), &VectorizeConfig::default());
-    assert!(gr_default.res.colors.len() >= 12);
-    assert!(gr_default.rmse <= 4.0);
+    assert!(
+        gr_default.res.document.svg.contains("<linearGradient"),
+        "default config should auto-fit gradient: {}",
+        gr_default.res.document.svg
+    );
+    assert!(gr_default.rmse <= 3.0, "rmse={}", gr_default.rmse);
+
+    let gr_off = run_staged_and_verify(
+        &grad,
+        Some(&grad),
+        &VectorizeConfig {
+            gradient_fit: vector_core::config::GradientFit::Off,
+            ..VectorizeConfig::default()
+        },
+    );
+    assert!(!gr_off.res.document.svg.contains("<linearGradient"));
+    assert!(gr_off.res.colors.len() >= 12);
 
     let gr_fit = run_staged_and_verify(
         &grad,
