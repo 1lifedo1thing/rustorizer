@@ -1,0 +1,35 @@
+[
+  {
+    "id": "unreleased",
+    "version": "Unreleased",
+    "date": "In progress",
+    "title": "Smart color cleanup, straight lines, and 5x scaling speed",
+    "added": [
+      "Automatic image-type detection separates flat graphics, screenshots, illustrations, gradients, and photos.",
+      "Flat-surface noise stabilizer smooths PNG grain and compression blocks while keeping sharp edges and gradients untouched.",
+      "Straight-line TLS fitting and corner recovery turn jagged polygon edges and stars into crisp lines without flattening curves.",
+      "Layered core test suites (unit, integration, end-to-end, regression, stress, performance) and codebase mind.md guides."
+    ],
+    "improved": [
+      "Parallelized preprocessing, quantization, and overlap mask tracing, cutting 2048x1536 processing time from 1.92s to ~0.37s.",
+      "Fixed blur edge alpha dilution on mesh gradients, raising complex gradient accuracy from 96.9% to 99.5%.",
+      "Multi-pass fringe cleanup merges heavy JPEG ringing around saturated controls without losing subtle surfaces like #f3f4f6.",
+      "Eliminated compiler visibility warnings and expanded HTTP API route coverage."
+    ],
+    "fixed": [
+      "Majority-vote palette picking restores pure surface fills (such as #ffffff) on noisy backgrounds.",
+      "Synchronized returned color counts with pruned regions so removed specks never appear as 0.0% entries."
+    ]
+  },
+  {
+    "id": "v0.0.1",
+    "version": "v0.0.1",
+    "date": "2026-11-30",
+    "title": "Initial public release",
+    "added": [
+      "Rustorizer CLI with clipart, gradient, photo, and line presets.",
+      "Axum HTTP API (/health, /v1/vectorize, /v1/vectorize/json, /v1/palettes) and embedded Studio web app.",
+      "Deterministic raster-to-SVG engine with MRF edge snapping, circle/ellipse detection, gradients, and centerlines."
+    ]
+  }
+]

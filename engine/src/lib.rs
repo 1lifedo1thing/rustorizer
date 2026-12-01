@@ -77,7 +77,28 @@ fn run_from_pre(
     let (document, pbn_labels) = assemble_vector_document_full(Some(pre), &quant, &regions, cfg);
     let vectorize_ms = t3.elapsed().as_secs_f64() * 1000.0;
 
-    (document, quant.groups, pbn_labels, quantize_ms, topology_ms, vectorize_ms)
+    let mut active_counts = vec![0u32; quant.groups.len()];
+    let mut total_active = 0u32;
+    for &reg_id in &regions.region_grid {
+        if reg_id > 0 {
+            if let Some(gi) = regions.region_group[reg_id as usize] {
+                if gi < active_counts.len() {
+                    active_counts[gi] += 1;
+                    total_active += 1;
+                }
+            }
+        }
+    }
+
+    let mut colors = quant.groups;
+    let total_f = total_active.max(1) as f32;
+    for (gi, g) in colors.iter_mut().enumerate() {
+        g.pixel_count = active_counts[gi];
+        g.area_pct = 100.0 * active_counts[gi] as f32 / total_f;
+    }
+    colors.retain(|g| g.pixel_count > 0);
+
+    (document, colors, pbn_labels, quantize_ms, topology_ms, vectorize_ms)
 }
 
 /// Vectorize an RGBA image buffer end-to-end.

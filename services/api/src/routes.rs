@@ -1,8 +1,11 @@
+use std::sync::LazyLock;
+
 use axum::{
     extract::Multipart,
     http::{header, StatusCode},
     response::{Html, IntoResponse, Response},
-    Json,
+    routing::get,
+    Json, Router,
 };
 use base64::Engine;
 use vector_core::{suggest_palette_candidates_bytes, vectorize_bytes};
@@ -12,199 +15,159 @@ use crate::models::{
     PaletteResponse,
 };
 
-pub async fn site_index() -> Html<&'static str> {
-    Html(include_str!("../../../web/index.html"))
-}
-
-pub async fn studio_page() -> Html<&'static str> {
-    Html(include_str!("../../../web/studio.html"))
-}
-
-pub async fn docs_page() -> Html<&'static str> {
-    Html(include_str!("../../../web/docs/index.html"))
-}
-
-pub async fn saans_font() -> Response {
-    static FONT: &[u8] = include_bytes!("../../../web/font/SaansVariable.woff2");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "font/woff2"),
-            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
-        ],
-        FONT,
+static CHANGELOG_HTML: LazyLock<String> = LazyLock::new(|| {
+    include_str!("../../../web/changelog/index.html").replace(
+        "__RUSTORIZER_RELEASES_JSON__",
+        include_str!("../../../web/changelog/releases.json"),
     )
-        .into_response()
+});
+
+async fn changelog_page() -> Html<&'static str> {
+    Html(CHANGELOG_HTML.as_str())
 }
 
-pub async fn logo_svg() -> Response {
-    static LOGO: &[u8] = include_bytes!("../../../web/logo/logo.svg");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/svg+xml"),
-            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
-        ],
-        LOGO,
-    )
-        .into_response()
+/// Mount all embedded `web/` HTML pages and static assets onto `router`.
+///
+/// Adding a new static HTML page or asset only requires appending one entry here.
+pub(crate) fn mount_web_routes(mut router: Router) -> Router {
+    const PAGES: &[(&str, &str)] = &[
+        ("/", include_str!("../../../web/index.html")),
+        ("/studio", include_str!("../../../web/studio.html")),
+        ("/docs", include_str!("../../../web/docs/index.html")),
+    ];
+    for &(route_path, html) in PAGES {
+        router = router.route(route_path, get(move || async move { Html(html) }));
+    }
+
+    router = router.route("/changelog", get(changelog_page));
+
+    const ASSETS: &[(&str, &str, &str, &[u8])] = &[
+        (
+            "/changelog/releases.json",
+            "application/json; charset=utf-8",
+            "no-cache",
+            include_bytes!("../../../web/changelog/releases.json"),
+        ),
+        (
+            "/font/SaansVariable.woff2",
+            "font/woff2",
+            "public, max-age=31536000, immutable",
+            include_bytes!("../../../web/font/SaansVariable.woff2"),
+        ),
+        (
+            "/logo/logo.svg",
+            "image/svg+xml",
+            "public, max-age=31536000, immutable",
+            include_bytes!("../../../web/logo/logo.svg"),
+        ),
+        (
+            "/logo/og.png",
+            "image/png",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/og.png"),
+        ),
+        (
+            "/favicon.ico",
+            "image/x-icon",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/favicon.ico"),
+        ),
+        (
+            "/logo/favicon.ico",
+            "image/x-icon",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/favicon.ico"),
+        ),
+        (
+            "/logo/favicon.svg",
+            "image/svg+xml",
+            "public, max-age=31536000, immutable",
+            include_bytes!("../../../web/logo/favicon.svg"),
+        ),
+        (
+            "/logo/favicon-16x16.png",
+            "image/png",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/favicon-16x16.png"),
+        ),
+        (
+            "/logo/favicon-32x32.png",
+            "image/png",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/favicon-32x32.png"),
+        ),
+        (
+            "/logo/favicon-48x48.png",
+            "image/png",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/favicon-48x48.png"),
+        ),
+        (
+            "/logo/apple-touch-icon.png",
+            "image/png",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/apple-touch-icon.png"),
+        ),
+        (
+            "/logo/android-chrome-192x192.png",
+            "image/png",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/android-chrome-192x192.png"),
+        ),
+        (
+            "/logo/android-chrome-512x512.png",
+            "image/png",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/android-chrome-512x512.png"),
+        ),
+        (
+            "/robots.txt",
+            "text/plain; charset=utf-8",
+            "public, max-age=3600",
+            include_bytes!("../../../web/robots.txt"),
+        ),
+        (
+            "/sitemap.xml",
+            "application/xml; charset=utf-8",
+            "public, max-age=3600",
+            include_bytes!("../../../web/sitemap.xml"),
+        ),
+        (
+            "/site.webmanifest",
+            "application/manifest+json",
+            "public, max-age=86400",
+            include_bytes!("../../../web/site.webmanifest"),
+        ),
+    ];
+
+    for &(route_path, content_type, cache_control, bytes) in ASSETS {
+        router = router.route(
+            route_path,
+            get(move || async move {
+                (
+                    StatusCode::OK,
+                    [
+                        (header::CONTENT_TYPE, content_type),
+                        (header::CACHE_CONTROL, cache_control),
+                    ],
+                    bytes,
+                )
+                    .into_response()
+            }),
+        );
+    }
+
+    router
 }
 
-pub async fn og_image() -> Response {
-    static OG: &[u8] = include_bytes!("../../../web/logo/og.png");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
-        ],
-        OG,
-    )
-        .into_response()
-}
-
-pub async fn favicon_ico() -> Response {
-    static ICO: &[u8] = include_bytes!("../../../web/logo/favicon.ico");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/x-icon"),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
-        ],
-        ICO,
-    )
-        .into_response()
-}
-
-pub async fn favicon_svg() -> Response {
-    static SVG: &[u8] = include_bytes!("../../../web/logo/favicon.svg");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/svg+xml"),
-            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
-        ],
-        SVG,
-    )
-        .into_response()
-}
-
-pub async fn favicon_16() -> Response {
-    static PNG: &[u8] = include_bytes!("../../../web/logo/favicon-16x16.png");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
-        ],
-        PNG,
-    )
-        .into_response()
-}
-
-pub async fn favicon_32() -> Response {
-    static PNG: &[u8] = include_bytes!("../../../web/logo/favicon-32x32.png");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
-        ],
-        PNG,
-    )
-        .into_response()
-}
-
-pub async fn favicon_48() -> Response {
-    static PNG: &[u8] = include_bytes!("../../../web/logo/favicon-48x48.png");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
-        ],
-        PNG,
-    )
-        .into_response()
-}
-
-pub async fn apple_touch_icon() -> Response {
-    static PNG: &[u8] = include_bytes!("../../../web/logo/apple-touch-icon.png");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
-        ],
-        PNG,
-    )
-        .into_response()
-}
-
-pub async fn android_chrome_192() -> Response {
-    static PNG: &[u8] = include_bytes!("../../../web/logo/android-chrome-192x192.png");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
-        ],
-        PNG,
-    )
-        .into_response()
-}
-
-pub async fn android_chrome_512() -> Response {
-    static PNG: &[u8] = include_bytes!("../../../web/logo/android-chrome-512x512.png");
-    (
-        StatusCode::OK,
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, "public, max-age=86400"),
-        ],
-        PNG,
-    )
-        .into_response()
-}
-
-pub async fn robots_txt() -> Response {
-    static ROBOTS: &[u8] = include_bytes!("../../../web/robots.txt");
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-        ROBOTS,
-    )
-        .into_response()
-}
-
-pub async fn sitemap_xml() -> Response {
-    static SITEMAP: &[u8] = include_bytes!("../../../web/sitemap.xml");
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "application/xml; charset=utf-8")],
-        SITEMAP,
-    )
-        .into_response()
-}
-
-pub async fn webmanifest() -> Response {
-    static MANIFEST: &[u8] = include_bytes!("../../../web/site.webmanifest");
-    (
-        StatusCode::OK,
-        [(header::CONTENT_TYPE, "application/manifest+json")],
-        MANIFEST,
-    )
-        .into_response()
-}
-
-pub async fn health() -> Json<HealthResponse> {
+pub(crate) async fn health() -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
     })
 }
 
-pub async fn palettes_json(Json(req): Json<PaletteRequest>) -> Response {
+pub(crate) async fn palettes_json(Json(req): Json<PaletteRequest>) -> Response {
     let b64 = req
         .image_base64
         .split_once(',')
@@ -241,7 +204,7 @@ pub async fn palettes_json(Json(req): Json<PaletteRequest>) -> Response {
     }
 }
 
-pub async fn vectorize_json(Json(req): Json<JsonVectorizeRequest>) -> Response {
+pub(crate) async fn vectorize_json(Json(req): Json<JsonVectorizeRequest>) -> Response {
     let b64 = req
         .image_base64
         .split_once(',')
@@ -261,7 +224,7 @@ pub async fn vectorize_json(Json(req): Json<JsonVectorizeRequest>) -> Response {
     run_vectorize_response(bytes, req.options).await
 }
 
-pub async fn vectorize_multipart(mut multipart: Multipart) -> Response {
+pub(crate) async fn vectorize_multipart(mut multipart: Multipart) -> Response {
     let mut image_bytes: Option<Vec<u8>> = None;
     let mut options = ApiOptions::default();
 

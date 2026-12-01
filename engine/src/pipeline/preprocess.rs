@@ -1,4 +1,5 @@
 use image::RgbaImage;
+use rayon::prelude::*;
 
 use crate::color::{ciede2000, Rgb8};
 use crate::config::{CropRect, DeAntialiasing, DrawingThresholds, NoiseReduction, VectorizeConfig};
@@ -99,6 +100,16 @@ pub fn preprocess_image(img: &RgbaImage, cfg: &VectorizeConfig) -> PreprocessedI
         NoiseReduction::Off => {}
         NoiseReduction::Low => bilateral_filter(&mut rgba, &opaque, width, height, 1.5, 16.0),
         NoiseReduction::High => bilateral_filter(&mut rgba, &opaque, width, height, 2.5, 28.0),
+    }
+
+    if cfg.custom_palette.is_none()
+        && cfg.drawing_thresholds.is_none()
+        && cfg.tolerance > 0
+        && cfg.noise_reduction == NoiseReduction::Off
+        && !matches!(cfg.model, crate::config::Model::Photo)
+    {
+        stabilize_flat_surfaces(&mut rgba, &opaque, width, height);
+        stabilize_flat_surfaces(&mut rgba, &opaque, width, height);
     }
 
     if cfg.deantialiasing != DeAntialiasing::Off && !cfg.fit_gradients && cfg.model != crate::config::Model::Photo {
@@ -529,77 +540,279 @@ fn snap_antialiased_edges(rgba: &mut [u8], opaque: &[bool], w: u32, h: u32, stre
     ];
 
     let max_perp_sq = 20.0 * 20.0;
-    let min_contrast_sq = 32.0 * 32.0;
+    let min_contrast_sq_i: i32 = 32 * 32;
     let r_usize = radius as usize;
 
-    for y in r_usize..(hi - r_usize) {
-        for x in r_usize..(wi - r_usize) {
-            let idx = y * wi + x;
-            if !opaque[idx] {
-                continue;
+    rgba.par_chunks_mut(wi * 4)
+        .enumerate()
+        .for_each(|(y, row_out)| {
+            if y < r_usize || y >= hi - r_usize {
+                return;
             }
-            let off = idx * 4;
-            let pr = src[off] as f32;
-            let pg = src[off + 1] as f32;
-            let pb = src[off + 2] as f32;
-
-            let mut best_target: Option<[u8; 3]> = None;
-            let mut best_score = f32::MAX;
-
-            for &(dx1, dy1, dx2, dy2) in &pairs {
-                let idx_a = ((y as isize + dy1) as usize) * wi + ((x as isize + dx1) as usize);
-                let idx_b = ((y as isize + dy2) as usize) * wi + ((x as isize + dx2) as usize);
-                if !opaque[idx_a] || !opaque[idx_b] {
+            for x in r_usize..(wi - r_usize) {
+                let idx = y * wi + x;
+                if !opaque[idx] {
                     continue;
                 }
-                let oa = idx_a * 4;
-                let ob = idx_b * 4;
-                let ar = src[oa] as f32;
-                let ag = src[oa + 1] as f32;
-                let ab = src[oa + 2] as f32;
-                let br = src[ob] as f32;
-                let bg = src[ob + 1] as f32;
-                let bb = src[ob + 2] as f32;
+                let off = idx * 4;
+                let pr_i = src[off] as i32;
+                let pg_i = src[off + 1] as i32;
+                let pb_i = src[off + 2] as i32;
+                let pr = pr_i as f32;
+                let pg = pg_i as f32;
+                let pb = pb_i as f32;
 
-                let vr = br - ar;
-                let vg = bg - ag;
-                let vb = bb - ab;
-                let len2 = vr * vr + vg * vg + vb * vb;
-                if len2 < min_contrast_sq {
-                    continue;
+                let mut best_target: Option<[u8; 3]> = None;
+                let mut best_score = f32::MAX;
+
+                for &(dx1, dy1, dx2, dy2) in &pairs {
+                    let idx_a = ((y as isize + dy1) as usize) * wi + ((x as isize + dx1) as usize);
+                    let idx_b = ((y as isize + dy2) as usize) * wi + ((x as isize + dx2) as usize);
+                    if !opaque[idx_a] || !opaque[idx_b] {
+                        continue;
+                    }
+                    let oa = idx_a * 4;
+                    let ob = idx_b * 4;
+                    let ar_i = src[oa] as i32;
+                    let ag_i = src[oa + 1] as i32;
+                    let ab_i = src[oa + 2] as i32;
+                    let br_i = src[ob] as i32;
+                    let bg_i = src[ob + 1] as i32;
+                    let bb_i = src[ob + 2] as i32;
+
+                    let vr_i = br_i - ar_i;
+                    let vg_i = bg_i - ag_i;
+                    let vb_i = bb_i - ab_i;
+                    let len2_i = vr_i * vr_i + vg_i * vg_i + vb_i * vb_i;
+                    if len2_i < min_contrast_sq_i {
+                        continue;
+                    }
+
+                    let ar = ar_i as f32;
+                    let ag = ag_i as f32;
+                    let ab = ab_i as f32;
+                    let vr = vr_i as f32;
+                    let vg = vg_i as f32;
+                    let vb = vb_i as f32;
+                    let len2 = len2_i as f32;
+
+                    let wr = pr - ar;
+                    let wg = pg - ag;
+                    let wb = pb - ab;
+                    let t = ((wr * vr + wg * vg + wb * vb) / len2).clamp(0.0, 1.0);
+                    if t <= 0.04 || t >= 0.96 {
+                        continue;
+                    }
+
+                    let proj_r = ar + t * vr;
+                    let proj_g = ag + t * vg;
+                    let proj_b = ab + t * vb;
+                    let dr = pr - proj_r;
+                    let dg = pg - proj_g;
+                    let db = pb - proj_b;
+                    let perp_sq = dr * dr + dg * dg + db * db;
+
+                    if perp_sq < max_perp_sq && perp_sq < best_score {
+                        best_score = perp_sq;
+                        best_target = Some(if t < 0.5 {
+                            [src[oa], src[oa + 1], src[oa + 2]]
+                        } else {
+                            [src[ob], src[ob + 1], src[ob + 2]]
+                        });
+                    }
                 }
 
-                let wr = pr - ar;
-                let wg = pg - ag;
-                let wb = pb - ab;
-                let t = ((wr * vr + wg * vg + wb * vb) / len2).clamp(0.0, 1.0);
-                if t <= 0.04 || t >= 0.96 {
-                    continue;
-                }
-
-                let proj_r = ar + t * vr;
-                let proj_g = ag + t * vg;
-                let proj_b = ab + t * vb;
-                let dr = pr - proj_r;
-                let dg = pg - proj_g;
-                let db = pb - proj_b;
-                let perp_sq = dr * dr + dg * dg + db * db;
-
-                if perp_sq < max_perp_sq && perp_sq < best_score {
-                    best_score = perp_sq;
-                    best_target = Some(if t < 0.5 {
-                        [src[oa], src[oa + 1], src[oa + 2]]
-                    } else {
-                        [src[ob], src[ob + 1], src[ob + 2]]
-                    });
+                if let Some([tr, tg, tb]) = best_target {
+                    let row_off = x * 4;
+                    row_out[row_off] = (pr + (tr as f32 - pr) * strength).round() as u8;
+                    row_out[row_off + 1] = (pg + (tg as f32 - pg) * strength).round() as u8;
+                    row_out[row_off + 2] = (pb + (tb as f32 - pb) * strength).round() as u8;
                 }
             }
+        });
+}
 
-            if let Some([tr, tg, tb]) = best_target {
-                rgba[off] = (pr + (tr as f32 - pr) * strength).round() as u8;
-                rgba[off + 1] = (pg + (tg as f32 - pg) * strength).round() as u8;
-                rgba[off + 2] = (pb + (tb as f32 - pb) * strength).round() as u8;
-            }
-        }
+/// Smooth low-amplitude compression/dither noise on flat surfaces while keeping sharp step
+/// edges (even subtle UI borders) and directional gradients completely untouched.
+fn stabilize_flat_surfaces(rgba: &mut [u8], opaque: &[bool], w: u32, h: u32) {
+    if w < 5 || h < 5 {
+        return;
     }
+    let src = rgba.to_vec();
+    let wi_u = w as usize;
+    let wi = w as i32;
+    let hi = h as i32;
+    const MAX_CHAN_DIFF: i32 = 10;
+    const MAX_SQ_DIFF: i32 = 144;
+
+    rgba.par_chunks_mut(wi_u * 4)
+        .enumerate()
+        .for_each(|(yu, row_out)| {
+            let y = yu as i32;
+            for x in 0..wi {
+                let idx = (y * wi + x) as usize;
+                if !opaque[idx] {
+                    continue;
+                }
+                let coff = idx * 4;
+                let cr = src[coff] as i32;
+                let cg = src[coff + 1] as i32;
+                let cb = src[coff + 2] as i32;
+
+                // Ultra-fast skip when the 3x3 or cardinal neighborhood is strictly uniform,
+                // avoiding 25-neighbor float plane regression on large flat fills.
+                if x >= 2 && x + 2 < wi && y >= 2 && y + 2 < hi {
+                    let same_rgb = |pidx: usize| -> bool {
+                        let o = pidx * 4;
+                        opaque[pidx]
+                            && src[o] as i32 == cr
+                            && src[o + 1] as i32 == cg
+                            && src[o + 2] as i32 == cb
+                    };
+                    if same_rgb(idx - 1)
+                        && same_rgb(idx + 1)
+                        && same_rgb(idx - wi_u)
+                        && same_rgb(idx + wi_u)
+                        && same_rgb(idx - 2)
+                        && same_rgb(idx + 2)
+                        && same_rgb(idx - 2 * wi_u)
+                        && same_rgb(idx + 2 * wi_u)
+                        && same_rgb(idx - wi_u - 1)
+                        && same_rgb(idx - wi_u + 1)
+                        && same_rgb(idx + wi_u - 1)
+                        && same_rgb(idx + wi_u + 1)
+                    {
+                        continue;
+                    }
+                }
+
+                let mut cnt = 0usize;
+                let mut has_diff = false;
+                let mut sx = 0.0f32;
+                let mut sy = 0.0f32;
+                let mut sxx = 0.0f32;
+                let mut syy = 0.0f32;
+                let mut sxy = 0.0f32;
+                let mut sr = 0.0f32;
+                let mut sg = 0.0f32;
+                let mut sb = 0.0f32;
+                let mut sxr = 0.0f32;
+                let mut syr = 0.0f32;
+                let mut sxg = 0.0f32;
+                let mut syg = 0.0f32;
+                let mut sxb = 0.0f32;
+                let mut syb = 0.0f32;
+                let mut nbr_pts: [(f32, f32, f32, f32, f32); 25] = [(0.0, 0.0, 0.0, 0.0, 0.0); 25];
+
+                for dy in -2..=2 {
+                    let ny = y + dy;
+                    if ny < 0 || ny >= hi {
+                        continue;
+                    }
+                    for dx in -2..=2 {
+                        let nx = x + dx;
+                        if nx < 0 || nx >= wi {
+                            continue;
+                        }
+                        let nidx = (ny * wi + nx) as usize;
+                        if !opaque[nidx] {
+                            continue;
+                        }
+                        let noff = nidx * 4;
+                        let nr = src[noff] as i32;
+                        let ng = src[noff + 1] as i32;
+                        let nb = src[noff + 2] as i32;
+                        let dr = (nr - cr).abs();
+                        let dg = (ng - cg).abs();
+                        let db = (nb - cb).abs();
+                        if dr > MAX_CHAN_DIFF || dg > MAX_CHAN_DIFF || db > MAX_CHAN_DIFF {
+                            continue;
+                        }
+                        if dr * dr + dg * dg + db * db > MAX_SQ_DIFF {
+                            continue;
+                        }
+                        if (dr | dg | db) != 0 {
+                            has_diff = true;
+                        }
+                        let fx = dx as f32;
+                        let fy = dy as f32;
+                        let fr = nr as f32;
+                        let fg = ng as f32;
+                        let fb = nb as f32;
+                        nbr_pts[cnt] = (fx, fy, fr, fg, fb);
+                        cnt += 1;
+                        sx += fx;
+                        sy += fy;
+                        sxx += fx * fx;
+                        syy += fy * fy;
+                        sxy += fx * fy;
+                        sr += fr;
+                        sg += fg;
+                        sb += fb;
+                        sxr += fx * fr;
+                        syr += fy * fr;
+                        sxg += fx * fg;
+                        syg += fy * fg;
+                        sxb += fx * fb;
+                        syb += fy * fb;
+                    }
+                }
+
+                if cnt < 12 || !has_diff {
+                    continue;
+                }
+                let fc = cnt as f32;
+                let mx = sx / fc;
+                let my = sy / fc;
+                let mr = sr / fc;
+                let mg = sg / fc;
+                let mb = sb / fc;
+
+                let cxx = sxx - fc * mx * mx;
+                let cyy = syy - fc * my * my;
+                let cxy = sxy - fc * mx * my;
+                let det = cxx * cyy - cxy * cxy;
+
+                let mut var_tot = 0.0f32;
+                for &(_, _, fr, fg, fb) in &nbr_pts[..cnt] {
+                    let dr = fr - mr;
+                    let dg = fg - mg;
+                    let db = fb - mb;
+                    var_tot += dr * dr + dg * dg + db * db;
+                }
+                if var_tot < 0.25 {
+                    continue;
+                }
+
+                if det > 1e-3 && var_tot > 2.5 * fc {
+                    let solve_grad = |scx: f32, scy: f32, mc: f32| -> (f32, f32) {
+                        let rx = scx - fc * mx * mc;
+                        let ry = scy - fc * my * mc;
+                        ((rx * cyy - ry * cxy) / det, (cxx * ry - cxy * rx) / det)
+                    };
+                    let (gxr, gyr) = solve_grad(sxr, syr, mr);
+                    let (gxg, gyg) = solve_grad(sxg, syg, mg);
+                    let (gxb, gyb) = solve_grad(sxb, syb, mb);
+
+                    let mut var_lin = 0.0f32;
+                    for &(fx, fy, fr, fg, fb) in &nbr_pts[..cnt] {
+                        let dx = fx - mx;
+                        let dy = fy - my;
+                        let pr = mr + gxr * dx + gyr * dy;
+                        let pg = mg + gxg * dx + gyg * dy;
+                        let pb = mb + gxb * dx + gyb * dy;
+                        var_lin += (fr - pr).powi(2) + (fg - pg).powi(2) + (fb - pb).powi(2);
+                    }
+                    // Preserve coherent monotonic ramps / gradients.
+                    if var_lin < 0.50 * var_tot {
+                        continue;
+                    }
+                }
+
+                let row_off = (x as usize) * 4;
+                row_out[row_off] = mr.round().clamp(0.0, 255.0) as u8;
+                row_out[row_off + 1] = mg.round().clamp(0.0, 255.0) as u8;
+                row_out[row_off + 2] = mb.round().clamp(0.0, 255.0) as u8;
+            }
+        });
 }

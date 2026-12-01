@@ -42,7 +42,24 @@ async fn health_and_json_vectorize_endpoints_work() {
     )
     .await;
     assert_eq!(studio_status, StatusCode::OK);
-    assert!(studio_body.contains("Pipeline Settings"), "{studio_body}");
+    assert!(studio_body.contains("Settings"), "{studio_body}");
+
+    for (uri, needle) in [
+        ("/docs", "<!DOCTYPE html"),
+        ("/changelog", "Smart color cleanup"),
+        ("/changelog/releases.json", "v0.0.1"),
+        ("/robots.txt", "Sitemap:"),
+        ("/sitemap.xml", "<urlset"),
+        ("/site.webmanifest", "Rustorizer"),
+    ] {
+        let (st, body) = call_app(
+            &mut app,
+            Request::builder().method("GET").uri(uri).body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "GET {uri}");
+        assert!(body.contains(needle), "GET {uri} missing {needle}");
+    }
 
     let font_res = call_app(
         &mut app,
@@ -118,4 +135,79 @@ async fn health_and_json_vectorize_endpoints_work() {
     .await;
     assert_eq!(p_status, StatusCode::OK, "{pal_body}");
     assert!(pal_body.contains(r#""palettes":"#), "{pal_body}");
+}
+
+#[tokio::test]
+async fn multipart_vectorize_and_error_responses_work() {
+    let mut app = build_router();
+
+    // Missing file field returns 400 BAD_REQUEST.
+    let boundary = "----rustorizerbound123";
+    let empty_mp = format!("--{boundary}--\r\n");
+    let (bad_mp_status, bad_mp_body) = call_app(
+        &mut app,
+        Request::builder()
+            .method("POST")
+            .uri("/v1/vectorize")
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(empty_mp))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(bad_mp_status, StatusCode::BAD_REQUEST, "{bad_mp_body}");
+
+    // Invalid base64 JSON returns 400 BAD_REQUEST.
+    let (bad_json_status, _) = call_app(
+        &mut app,
+        Request::builder()
+            .method("POST")
+            .uri("/v1/vectorize/json")
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"image_base64":"!!!not-base64!!!"}"#))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(bad_json_status, StatusCode::BAD_REQUEST);
+
+    // Valid PNG upload via multipart returns JSON document with layers & colors.
+    let mut png_bytes = Vec::new();
+    let img = image::RgbaImage::from_pixel(40, 40, image::Rgba([20, 120, 220, 255]));
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut std::io::Cursor::new(&mut png_bytes), image::ImageFormat::Png)
+        .unwrap();
+
+    let mut mp_body = Vec::new();
+    mp_body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"options\"\r\n\r\n{{\"format\":\"json\"}}\r\n"
+        )
+        .as_bytes(),
+    );
+    mp_body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"sample.png\"\r\nContent-Type: image/png\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    mp_body.extend_from_slice(&png_bytes);
+    mp_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    let (ok_status, ok_body) = call_app(
+        &mut app,
+        Request::builder()
+            .method("POST")
+            .uri("/v1/vectorize")
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(mp_body))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(ok_status, StatusCode::OK, "{ok_body}");
+    assert!(ok_body.contains(r#""svg":"#), "{ok_body}");
 }

@@ -125,15 +125,16 @@ pub fn fit_polygon_curves(
     if !poly.closed {
         let err_tol = fit_err_tol_for_roundness(roundness, err_tol_override);
         let simplified = if roundness > 0 {
-            collapse_collinear_straight_runs(pts, err_tol, false)
+            let tls = simplify_noisy_straight_runs_tls(pts, err_tol, false);
+            collapse_collinear_straight_runs(&tls, err_tol, false)
         } else {
             pts.to_vec()
         };
         let mut chain = fit_open_chain_potrace(&simplified, roundness, err_tol_override);
         chain = straighten_chain(
             chain,
-            (err_tol * 0.14).clamp(0.04, 0.09),
-            (err_tol * 0.65).clamp(0.20, 0.45),
+            (err_tol * 0.38).clamp(0.16, 0.28),
+            (err_tol * 0.85).clamp(0.28, 0.55),
         );
         return chain;
     }
@@ -168,12 +169,17 @@ fn fit_closed_loop_potrace(
     err_tol_override: Option<f32>,
 ) -> FittedChain {
     let err_tol = fit_err_tol_for_roundness(roundness, err_tol_override);
+    let pre_tls = if roundness > 0 {
+        simplify_noisy_straight_runs_tls(raw_pts, err_tol, true)
+    } else {
+        raw_pts.to_vec()
+    };
     if roundness > 0 {
-        if let Some(poly_chain) = try_fit_clean_polygon(raw_pts, err_tol) {
+        if let Some(poly_chain) = try_fit_clean_polygon(&pre_tls, err_tol) {
             return poly_chain;
         }
     }
-    let chamfered = collapse_short_corner_chamfers(raw_pts, err_tol);
+    let chamfered = collapse_short_corner_chamfers(&pre_tls, err_tol);
     let cleaned = if roundness > 0 {
         let runs = collapse_collinear_straight_runs(&chamfered, err_tol, true);
         collapse_blunted_straight_corners(&runs, err_tol)
@@ -320,8 +326,8 @@ fn fit_closed_loop_potrace(
     }
 
     let merged = merge_smooth_cubics(start_pt, &ordered, true, err_tol);
-    let straight_tol = (err_tol * 0.14).clamp(0.04, 0.09);
-    let line_merge_tol = (err_tol * 0.65).clamp(0.20, 0.45);
+    let straight_tol = (err_tol * 0.38).clamp(0.16, 0.28);
+    let line_merge_tol = (err_tol * 0.85).clamp(0.28, 0.55);
     let mut best_chain = straighten_chain(
         FittedChain {
             start: start_pt,
@@ -1138,7 +1144,8 @@ fn try_fit_segmented_runs(
             let p0 = sp[0];
             let p1 = *sp.last().unwrap();
             let max_d = sp.iter().map(|&p| dist_point_to_line(p, p0, p1)).fold(0.0, f64::max);
-            if max_d <= err_tol.min(0.25) {
+            let seg_tol = (err_tol * 0.75).clamp(0.25, 0.55);
+            if max_d <= seg_tol && !is_monotonic_arc_bow(&sp, p0, p1) {
                 let d = normalize(p1.x - p0.x, p1.y - p0.y);
                 (d != (0.0, 0.0)).then_some(d)
             } else {
@@ -1230,11 +1237,29 @@ fn straighten_chain(chain: FittedChain, cubic_tol: f64, line_merge_tol: f64) -> 
         vertices.push(cur);
         let flat = match *seg {
             PathSegment::Cubic { c1, c2, to } => {
-                let d = 0.75 * dist_point_to_line(c1, cur, to).max(dist_point_to_line(c2, cur, to));
-                if d <= cubic_tol {
+                let dx = to.x - cur.x;
+                let dy = to.y - cur.y;
+                let len2 = dx * dx + dy * dy;
+                if len2 < 1e-12 {
                     PathSegment::Line { to }
                 } else {
-                    *seg
+                    let mut max_dev = 0.0f64;
+                    for t in [0.2, 0.4, 0.5, 0.6, 0.8] {
+                        let pt = evaluate_bezier(cur, c1, c2, to, t);
+                        max_dev = max_dev.max(dist_point_to_line(pt, cur, to));
+                    }
+                    let seg_tol = if len2 >= 16.0 * 16.0 {
+                        cubic_tol
+                    } else {
+                        (cubic_tol * 0.32).min(0.08)
+                    };
+                    let u1 = ((c1.x - cur.x) * dx + (c1.y - cur.y) * dy) / len2;
+                    let u2 = ((to.x - c2.x) * dx + (to.y - c2.y) * dy) / len2;
+                    if max_dev <= seg_tol && (-0.15..=1.15).contains(&u1) && (-0.15..=1.15).contains(&u2) {
+                        PathSegment::Line { to }
+                    } else {
+                        *seg
+                    }
                 }
             }
             line => line,
@@ -1528,7 +1553,7 @@ fn try_fit_clean_polygon(raw_pts: &[Point2], err_tol: f64) -> Option<FittedChain
     poly = collapse_collinear_straight_runs(&poly, err_tol * 1.4, true);
 
     let mut changed = true;
-    while changed && poly.len() >= 5 {
+    while changed && poly.len() >= 4 {
         changed = false;
         let m = poly.len();
         for gap_edges in 1usize..=2usize {
@@ -1550,7 +1575,7 @@ fn try_fit_clean_polygon(raw_pts: &[Point2], err_tol: f64) -> Option<FittedChain
                 for k in 0..gap_edges {
                     gap_len += poly[(i + k) % m].dist(poly[(i + k + 1) % m]);
                 }
-                if gap_len < 1e-6 || gap_len > 9.0_f64.min(0.08 * min_leg) {
+                if gap_len < 1e-6 || gap_len > 10.0_f64.min(0.16 * min_leg) {
                     continue;
                 }
                 let d1 = ((p_a.x - p_prev.x) / l1, (p_a.y - p_prev.y) / l1);
@@ -1566,7 +1591,8 @@ fn try_fit_clean_polygon(raw_pts: &[Point2], err_tol: f64) -> Option<FittedChain
                 let t = ((p_b.x - p_a.x) * d2.1 - (p_b.y - p_a.y) * d2.0) / denom;
                 let inter = Point2::new(p_a.x + t * d1.0, p_a.y + t * d1.1);
                 let mid = lerp_pt(p_a, p_b, 0.5);
-                if inter.dist(mid) <= 4.5 {
+                let max_inter_dist = if cos_a < -0.15 && min_leg >= 35.0 { 7.5 } else { 4.8 };
+                if inter.dist(mid) <= max_inter_dist {
                     poly[i] = inter;
                     let mut rm: Vec<usize> = (1..=gap_edges).map(|k| (i + k) % m).collect();
                     rm.sort_unstable_by(|u, v| v.cmp(u));
@@ -1609,7 +1635,7 @@ fn try_fit_clean_polygon(raw_pts: &[Point2], err_tol: f64) -> Option<FittedChain
     }
 
     let m = poly.len();
-    if !(3..=8).contains(&m) {
+    if !(3..=12).contains(&m) {
         return None;
     }
     let poly_perim: f64 = (0..m).map(|i| poly[i].dist(poly[(i + 1) % m])).sum();
@@ -1653,25 +1679,17 @@ fn try_fit_clean_polygon(raw_pts: &[Point2], err_tol: f64) -> Option<FittedChain
     let mut sample_cnt = 0usize;
     for i in 0..n {
         let p = raw_pts[i];
-        let d = dist_to_poly(p);
-        max_d = max_d.max(d);
-        if d <= 0.95 {
-            near_cnt += 1;
-        }
-        if d <= 1.25 {
-            near_125 += 1;
-        }
-        sample_cnt += 1;
-
         let nxt = raw_pts[(i + 1) % n];
-        if p.dist(nxt) > 6.0 {
-            let mid = lerp_pt(p, nxt, 0.5);
-            let dm = dist_to_poly(mid);
-            max_d = max_d.max(dm);
-            if dm <= 0.95 {
+        let edge_l = p.dist(nxt);
+        let steps = (edge_l / 4.0).ceil().clamp(1.0, 40.0) as usize;
+        for st in 0..steps {
+            let sp = lerp_pt(p, nxt, st as f64 / steps as f64);
+            let d = dist_to_poly(sp);
+            max_d = max_d.max(d);
+            if d <= 0.95 {
                 near_cnt += 1;
             }
-            if dm <= 1.25 {
+            if d <= 1.35 {
                 near_125 += 1;
             }
             sample_cnt += 1;
@@ -1683,12 +1701,12 @@ fn try_fit_clean_polygon(raw_pts: &[Point2], err_tol: f64) -> Option<FittedChain
     let near_125_frac = near_125 as f64 / sample_cnt.max(1) as f64;
     let raw_area = signed_area(raw_pts).abs();
     let poly_area = signed_area(&poly).abs();
-    let area_ok = raw_area > 1e-6 && (0.96..=1.05).contains(&(poly_area / raw_area));
+    let area_ok = raw_area > 1e-6 && (0.95..=1.06).contains(&(poly_area / raw_area));
 
     let accepted = max_d <= strict_max
-        || (min_edge >= 45.0
-            && max_d <= 3.0
-            && (near_frac >= 0.92 || near_125_frac >= 0.90)
+        || (min_edge >= 35.0
+            && max_d <= 7.2
+            && (near_frac >= 0.88 || near_125_frac >= 0.86)
             && area_ok);
     if !accepted {
         return None;
@@ -1702,4 +1720,386 @@ fn try_fit_clean_polygon(raw_pts: &[Point2], err_tol: f64) -> Option<FittedChain
         segments,
         closed: true,
     })
+}
+
+fn is_monotonic_arc_bow(sp: &[Point2], a: Point2, b: Point2) -> bool {
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1e-6 || sp.len() < 3 {
+        return false;
+    }
+    let nx = -dy / len;
+    let ny = dx / len;
+    let mut sum_signed = 0.0f64;
+    let mut max_abs = 0.0f64;
+    let mut interior = 0usize;
+    for &p in &sp[1..(sp.len() - 1)] {
+        let s = (p.x - a.x) * nx + (p.y - a.y) * ny;
+        sum_signed += s;
+        max_abs = max_abs.max(s.abs());
+        interior += 1;
+    }
+    let mean_signed = sum_signed / interior.max(1) as f64;
+    max_abs > 0.25 && mean_signed.abs() > 0.55 * max_abs
+}
+
+fn fit_tls_line_weighted(pts: &[Point2]) -> Option<(Point2, (f64, f64))> {
+    if pts.len() < 2 {
+        return None;
+    }
+    let mut samples: Vec<(Point2, f64)> = Vec::with_capacity(pts.len() * 2);
+    for w in pts.windows(2) {
+        let len = w[0].dist(w[1]);
+        if len < 1e-9 {
+            continue;
+        }
+        let steps = (len / 2.5).ceil().clamp(1.0, 24.0) as usize;
+        let wt = len / steps as f64;
+        for s in 0..steps {
+            let t = (s as f64 + 0.5) / steps as f64;
+            samples.push((lerp_pt(w[0], w[1], t), wt));
+        }
+    }
+    if samples.len() < 2 {
+        return None;
+    }
+    let (mut sw, mut sx, mut sy) = (0.0, 0.0, 0.0);
+    for &(p, w) in &samples {
+        sw += w;
+        sx += p.x * w;
+        sy += p.y * w;
+    }
+    if sw <= 1e-9 {
+        return None;
+    }
+    let mx = sx / sw;
+    let my = sy / sw;
+    let (mut sxx, mut syy, mut sxy) = (0.0, 0.0, 0.0);
+    for &(p, w) in &samples {
+        let dx = p.x - mx;
+        let dy = p.y - my;
+        sxx += w * dx * dx;
+        syy += w * dy * dy;
+        sxy += w * dx * dy;
+    }
+    if sxx + syy < 1e-9 {
+        return None;
+    }
+    let theta = 0.5 * (2.0 * sxy).atan2(sxx - syy);
+    let mut tx = theta.cos();
+    let mut ty = theta.sin();
+    let end = *pts.last().unwrap();
+    let start = pts[0];
+    if (end.x - start.x) * tx + (end.y - start.y) * ty < 0.0 {
+        tx = -tx;
+        ty = -ty;
+    }
+    Some((Point2::new(mx, my), (tx, ty)))
+}
+
+fn eval_tls_straight_span(span: &[Point2], err_tol: f64) -> Option<(Point2, (f64, f64))> {
+    if span.len() < 3 {
+        return None;
+    }
+    let a = span[0];
+    let b = *span.last().unwrap();
+    let chord = a.dist(b);
+    if chord < 8.0 {
+        return None;
+    }
+    let (mean, dir) = fit_tls_line_weighted(span)?;
+    let nrm = (-dir.1, dir.0);
+
+    let mut prev_s = -1e9f64;
+    let total_s = (b.x - a.x) * dir.0 + (b.y - a.y) * dir.1;
+    if total_s < chord * 0.85 {
+        return None;
+    }
+    for &p in span {
+        let s = (p.x - a.x) * dir.0 + (p.y - a.y) * dir.1;
+        if s < prev_s - 0.85 || s < -0.85 || s > total_s + 0.85 {
+            return None;
+        }
+        prev_s = s;
+    }
+
+    let cdir = ((b.x - a.x) / chord, (b.y - a.y) / chord);
+    let cnrm = (-cdir.1, cdir.0);
+
+    let mut arc_len = 0.0f64;
+    let mut cum = Vec::with_capacity(span.len());
+    cum.push(0.0);
+    for w in span.windows(2) {
+        arc_len += w[0].dist(w[1]);
+        cum.push(arc_len);
+    }
+    if arc_len < 1e-6 || arc_len > chord * 2.2 {
+        return None;
+    }
+
+    let mut dense: Vec<(f64, f64, f64)> = Vec::new();
+    for i in 0..(span.len() - 1) {
+        let p0 = span[i];
+        let p1 = span[i + 1];
+        let seg_l = p0.dist(p1);
+        let steps = (seg_l / 1.5).ceil().clamp(1.0, 20.0) as usize;
+        for st in 0..=steps {
+            if i > 0 && st == 0 {
+                continue;
+            }
+            let t = st as f64 / steps as f64;
+            let pt = lerp_pt(p0, p1, t);
+            let u = (cum[i] + t * seg_l) / arc_len;
+            let r_tls = (pt.x - mean.x) * nrm.0 + (pt.y - mean.y) * nrm.1;
+            let r_ch = (pt.x - a.x) * cnrm.0 + (pt.y - a.y) * cnrm.1;
+            dense.push((u, r_tls, r_ch));
+        }
+    }
+
+    let mut max_abs_tls = 0.0f64;
+    let mut sq_tls = 0.0f64;
+    let mut max_abs_ch = 0.0f64;
+    let mut mid_sum_ch = 0.0f64;
+    let mut mid_cnt = 0usize;
+    let mut sign_flips = 0usize;
+    let mut prev_sign = 0i8;
+
+    for &(u, rt, rc) in &dense {
+        max_abs_tls = max_abs_tls.max(rt.abs());
+        sq_tls += rt * rt;
+        max_abs_ch = max_abs_ch.max(rc.abs());
+        if (0.20..=0.80).contains(&u) {
+            mid_sum_ch += rc;
+            mid_cnt += 1;
+        }
+        let sgn = if rt > 0.14 {
+            1
+        } else if rt < -0.14 {
+            -1
+        } else {
+            0
+        };
+        if sgn != 0 {
+            if prev_sign != 0 && sgn != prev_sign {
+                sign_flips += 1;
+            }
+            prev_sign = sgn;
+        }
+    }
+
+    let rms_tls = (sq_tls / dense.len().max(1) as f64).sqrt();
+    let (max_allowed, rms_allowed) = if chord < 24.0 {
+        ((err_tol * 0.80).clamp(0.32, 0.55), 0.34)
+    } else {
+        (
+            (err_tol * 2.35).clamp(0.80, 1.55),
+            (err_tol * 1.48).clamp(0.55, 0.98),
+        )
+    };
+    if max_abs_tls > max_allowed || rms_tls > rms_allowed {
+        return None;
+    }
+
+    if chord < 14.0 && max_abs_tls > 0.55 {
+        return None;
+    }
+
+    // Curve-vs-noise guard: never collapse real smooth arcs/curves with consistent sagitta.
+    let mid_mean_ch = if mid_cnt > 0 {
+        mid_sum_ch / mid_cnt as f64
+    } else {
+        0.0
+    };
+    if max_abs_ch > 0.36 && mid_mean_ch.abs() > 0.38 && mid_mean_ch.abs() >= 0.40 * max_abs_ch {
+        return None;
+    }
+    if max_abs_tls > 0.42 && chord >= 20.0 && sign_flips < 2 {
+        return None;
+    }
+
+    // Prevent absorbing the entry/exit transition into a curved corner (e.g. rounded rect)
+    // when the interior itself is clean (non-oscillating).
+    if sign_flips < 2 || max_abs_tls < 0.45 {
+        let tail_samples: Vec<f64> = dense
+            .iter()
+            .filter(|&&(u, _, _)| u >= 0.82)
+            .map(|&(_, rt, _)| rt)
+            .collect();
+        if tail_samples.len() >= 3 {
+            let last = *tail_samples.last().unwrap();
+            let first_t = tail_samples[0];
+            if last.abs() > 0.45 && last.abs() > first_t.abs() + 0.20 && last * first_t > 0.0 {
+                return None;
+            }
+        }
+    }
+
+    Some((mean, dir))
+}
+
+fn project_onto_line(p: Point2, origin: Point2, dir: (f64, f64)) -> Point2 {
+    let s = (p.x - origin.x) * dir.0 + (p.y - origin.y) * dir.1;
+    Point2::new(origin.x + s * dir.0, origin.y + s * dir.1)
+}
+
+/// Detect maximal noisy or clean straight runs via orthogonal regression (TLS),
+/// preserving real curves (`mid_mean_ch` sagitta guard) and exact open-chain anchors.
+fn simplify_noisy_straight_runs_tls(pts: &[Point2], err_tol: f64, closed: bool) -> Vec<Point2> {
+    let n = pts.len();
+    if n < 4 {
+        return pts.to_vec();
+    }
+
+    let start_idx = if closed {
+        let mut best_i = 0usize;
+        let mut best_score = -1.0f64;
+        let step = (n / 20).clamp(1, 5);
+        for i in 0..n {
+            let p_prev = pts[(i + n - step) % n];
+            let p_cur = pts[i];
+            let p_next = pts[(i + step) % n];
+            let l1 = p_cur.dist(p_prev);
+            let l2 = p_next.dist(p_cur);
+            if l1 < 1e-6 || l2 < 1e-6 {
+                continue;
+            }
+            let cos_t = ((p_cur.x - p_prev.x) * (p_next.x - p_cur.x)
+                + (p_cur.y - p_prev.y) * (p_next.y - p_cur.y))
+                / (l1 * l2);
+            let score = (1.0 - cos_t) * l1.min(l2);
+            if score > best_score {
+                best_score = score;
+                best_i = i;
+            }
+        }
+        best_i
+    } else {
+        0
+    };
+
+    let mut ordered = Vec::with_capacity(if closed { n + 1 } else { n });
+    for off in 0..n {
+        ordered.push(pts[(start_idx + off) % n]);
+    }
+    if closed {
+        ordered.push(ordered[0]);
+    }
+    let m = ordered.len();
+    let last_target = m - 1;
+
+    struct RunSpec {
+        pt: Point2,
+        dir: Option<(f64, f64)>,
+        origin: Point2,
+    }
+
+    let mut out_runs: Vec<RunSpec> = Vec::with_capacity(n);
+    let mut i = 0usize;
+    while i < (if closed { m - 1 } else { m }) {
+        if !closed && i == m - 1 {
+            out_runs.push(RunSpec {
+                pt: ordered[i],
+                dir: None,
+                origin: ordered[i],
+            });
+            break;
+        }
+        let max_j = if closed && i == 0 {
+            last_target - 1
+        } else {
+            last_target
+        };
+        let mut best: Option<(usize, Point2, (f64, f64))> = None;
+        if i + 2 <= max_j {
+            let a = ordered[i];
+            let mut reach_j = i + 2;
+            for j in (i + 2)..=max_j {
+                let b = ordered[j];
+                let chord = a.dist(b);
+                if chord > 1.0 {
+                    let mut far = false;
+                    for k in (i + 1)..j {
+                        if dist_point_to_line(ordered[k], a, b) > 5.0 {
+                            far = true;
+                            break;
+                        }
+                    }
+                    if far {
+                        break;
+                    }
+                }
+                reach_j = j;
+            }
+            for j in (i + 2..=reach_j).rev() {
+                if closed && j == last_target && out_runs.len() < 2 {
+                    continue;
+                }
+                if let Some((mean, dir)) = eval_tls_straight_span(&ordered[i..=j], err_tol) {
+                    best = Some((j, mean, dir));
+                    break;
+                }
+            }
+        }
+        if let Some((j, mean, dir)) = best {
+            let p_start = if !closed && i == 0 {
+                ordered[0]
+            } else {
+                project_onto_line(ordered[i], mean, dir)
+            };
+            out_runs.push(RunSpec {
+                pt: p_start,
+                dir: Some(dir),
+                origin: mean,
+            });
+            if closed && j == last_target {
+                break;
+            }
+            if !closed && j == last_target {
+                out_runs.push(RunSpec {
+                    pt: ordered[last_target],
+                    dir: None,
+                    origin: ordered[last_target],
+                });
+                break;
+            }
+            i = j;
+        } else {
+            out_runs.push(RunSpec {
+                pt: ordered[i],
+                dir: None,
+                origin: ordered[i],
+            });
+            i += 1;
+        }
+    }
+
+    if closed && out_runs.len() < 3 {
+        return pts.to_vec();
+    }
+
+    // Refine corners where two consecutive TLS straight runs meet cleanly.
+    let rc = out_runs.len();
+    if closed && rc >= 3 {
+        for k in 0..rc {
+            let prev = (k + rc - 1) % rc;
+            if let (Some(d1), Some(d2)) = (out_runs[prev].dir, out_runs[k].dir) {
+                let cos_a = d1.0 * d2.0 + d1.1 * d2.1;
+                if cos_a <= 0.85 {
+                    let denom = d1.0 * d2.1 - d1.1 * d2.0;
+                    if denom.abs() > 1e-4 {
+                        let o1 = out_runs[prev].origin;
+                        let o2 = out_runs[k].origin;
+                        let t = ((o2.x - o1.x) * d2.1 - (o2.y - o1.y) * d2.0) / denom;
+                        let inter = Point2::new(o1.x + t * d1.0, o1.y + t * d1.1);
+                        if inter.dist(out_runs[k].pt) <= 3.5 {
+                            out_runs[k].pt = inter;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    out_runs.into_iter().map(|r| r.pt).collect()
 }

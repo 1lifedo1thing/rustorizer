@@ -1,6 +1,7 @@
 use std::f32::consts::PI;
 use std::sync::LazyLock;
 
+use rayon::prelude::*;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -253,44 +254,119 @@ pub struct BucketEntry {
 
 pub fn build_5bit_histogram(rgba: &[u8], opaque_mask: &[bool]) -> Vec<BucketEntry> {
     const BUCKETS: usize = 32768;
-    let mut counts = vec![0u32; BUCKETS];
-    let mut sum_r = vec![0u64; BUCKETS];
-    let mut sum_g = vec![0u64; BUCKETS];
-    let mut sum_b = vec![0u64; BUCKETS];
-    let mut first_rep = vec![Rgb8::BLACK; BUCKETS];
-
-    for (idx, &opaque) in opaque_mask.iter().enumerate() {
-        if !opaque {
-            continue;
-        }
-        let off = idx * 4;
-        let r = rgba[off];
-        let g = rgba[off + 1];
-        let b = rgba[off + 2];
-        let k = (((r as usize) >> 3) << 10) | (((g as usize) >> 3) << 5) | ((b as usize) >> 3);
-        if counts[k] == 0 {
-            first_rep[k] = Rgb8::new(r, g, b);
-        }
-        counts[k] += 1;
-        sum_r[k] += r as u64;
-        sum_g[k] += g as u64;
-        sum_b[k] += b as u64;
+    struct HistAcc {
+        counts: Vec<u32>,
+        sum_r: Vec<u64>,
+        sum_g: Vec<u64>,
+        sum_b: Vec<u64>,
+        maj_rep: Vec<Rgb8>,
+        maj_votes: Vec<i32>,
     }
+    impl HistAcc {
+        fn new() -> Self {
+            Self {
+                counts: vec![0u32; BUCKETS],
+                sum_r: vec![0u64; BUCKETS],
+                sum_g: vec![0u64; BUCKETS],
+                sum_b: vec![0u64; BUCKETS],
+                maj_rep: vec![Rgb8::BLACK; BUCKETS],
+                maj_votes: vec![0i32; BUCKETS],
+            }
+        }
+        fn push_range(&mut self, rgba: &[u8], opaque_mask: &[bool], start: usize, end: usize) {
+            for idx in start..end {
+                if !opaque_mask[idx] {
+                    continue;
+                }
+                let off = idx * 4;
+                let r = rgba[off];
+                let g = rgba[off + 1];
+                let b = rgba[off + 2];
+                let px = Rgb8::new(r, g, b);
+                let k = (((r as usize) >> 3) << 10) | (((g as usize) >> 3) << 5) | ((b as usize) >> 3);
+                if self.maj_votes[k] == 0 {
+                    self.maj_rep[k] = px;
+                    self.maj_votes[k] = 1;
+                } else if self.maj_rep[k] == px {
+                    self.maj_votes[k] += 1;
+                } else {
+                    self.maj_votes[k] -= 1;
+                }
+                self.counts[k] += 1;
+                self.sum_r[k] += r as u64;
+                self.sum_g[k] += g as u64;
+                self.sum_b[k] += b as u64;
+            }
+        }
+        fn merge_from(&mut self, other: &Self) {
+            for k in 0..BUCKETS {
+                let oc = other.counts[k];
+                if oc == 0 {
+                    continue;
+                }
+                self.counts[k] += oc;
+                self.sum_r[k] += other.sum_r[k];
+                self.sum_g[k] += other.sum_g[k];
+                self.sum_b[k] += other.sum_b[k];
+                let ov = other.maj_votes[k];
+                if ov > 0 {
+                    if self.maj_votes[k] == 0 {
+                        self.maj_rep[k] = other.maj_rep[k];
+                        self.maj_votes[k] = ov;
+                    } else if self.maj_rep[k] == other.maj_rep[k] {
+                        self.maj_votes[k] += ov;
+                    } else if ov > self.maj_votes[k] {
+                        self.maj_rep[k] = other.maj_rep[k];
+                        self.maj_votes[k] = ov - self.maj_votes[k];
+                    } else {
+                        self.maj_votes[k] -= ov;
+                    }
+                }
+            }
+        }
+    }
+
+    let n = opaque_mask.len();
+    let acc = if n >= 32_768 {
+        let chunk = (n / rayon::current_num_threads().max(2)).clamp(8192, 65536);
+        let ranges: Vec<(usize, usize)> = (0..n)
+            .step_by(chunk)
+            .map(|s| (s, (s + chunk).min(n)))
+            .collect();
+        let parts: Vec<HistAcc> = ranges
+            .into_par_iter()
+            .map(|(s, e)| {
+                let mut h = HistAcc::new();
+                h.push_range(rgba, opaque_mask, s, e);
+                h
+            })
+            .collect();
+        let mut combined = HistAcc::new();
+        for p in &parts {
+            combined.merge_from(p);
+        }
+        combined
+    } else {
+        let mut h = HistAcc::new();
+        h.push_range(rgba, opaque_mask, 0, n);
+        h
+    };
 
     let mut out = Vec::new();
     for k in 0..BUCKETS {
-        let c = counts[k];
+        let c = acc.counts[k];
         if c == 0 {
             continue;
         }
         let avg = Rgb8::new(
-            (sum_r[k] / c as u64) as u8,
-            (sum_g[k] / c as u64) as u8,
-            (sum_b[k] / c as u64) as u8,
+            (acc.sum_r[k] / c as u64) as u8,
+            (acc.sum_g[k] / c as u64) as u8,
+            (acc.sum_b[k] / c as u64) as u8,
         );
+        let mode_color = if acc.maj_votes[k] > 0 { acc.maj_rep[k] } else { avg };
         out.push(BucketEntry {
             color: avg,
-            mode_color: first_rep[k],
+            mode_color,
             lab: avg.to_lab(),
             count: c,
         });

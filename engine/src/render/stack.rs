@@ -5,7 +5,7 @@ use rayon::prelude::*;
 use crate::centerline::trace_centerline_mask;
 use crate::color::{ciede2000, rgb_to_lab, Rgb8};
 use crate::config::{Algorithm, VectorizeConfig};
-use crate::curve_fit::{fit_polygon_curves, signed_area, FittedChain};
+use crate::curve_fit::{fit_polygon_curves, signed_area, FittedChain, PathSegment};
 use crate::preprocess::PreprocessedImage;
 use crate::quantize::QuantizedImage;
 use crate::smooth::{smooth_boundary_chain, Point2};
@@ -153,37 +153,51 @@ fn build_overlap_layers(
                     }
                 }
             } else {
-                let mut base = vec![false; wi * hi];
+                let target = Some(gi);
                 for (i, &gopt) in clean_grid.iter().enumerate() {
-                    if gopt == Some(gi) {
-                        base[i] = true;
+                    if gopt == target {
                         mask[i] = true;
                         has_any = true;
                     }
                 }
-                let r = overlap_px as isize;
-                for y in 0..hi as isize {
-                    for x in 0..wi as isize {
-                        let idx = y as usize * wi + x as usize;
-                        if mask[idx] {
-                            continue;
-                        }
-                        if !clean_grid[idx].is_some_and(|g| g > gi) {
-                            continue;
-                        }
-                        'nbr: for dy in -r..=r {
-                            let ny = y + dy;
-                            if ny < 0 || ny >= hi as isize {
+                if has_any {
+                    let r = overlap_px as isize;
+                    let r2 = r * r;
+                    for y in 0..hi {
+                        let row = y * wi;
+                        for x in 0..wi {
+                            let idx = row + x;
+                            if clean_grid[idx] != target {
                                 continue;
                             }
-                            for dx in -r..=r {
-                                if dx * dx + dy * dy > r * r {
-                                    continue;
-                                }
-                                let nx = x + dx;
-                                if nx >= 0 && nx < wi as isize && base[ny as usize * wi + nx as usize] {
-                                    mask[idx] = true;
-                                    break 'nbr;
+                            let is_edge = x == 0
+                                || x + 1 == wi
+                                || y == 0
+                                || y + 1 == hi
+                                || clean_grid[idx - 1] != target
+                                || clean_grid[idx + 1] != target
+                                || clean_grid[idx - wi] != target
+                                || clean_grid[idx + wi] != target;
+                            if !is_edge {
+                                continue;
+                            }
+                            let y0 = (y as isize - r).max(0) as usize;
+                            let y1 = (y as isize + r).min(hi as isize - 1) as usize;
+                            let x0 = (x as isize - r).max(0) as usize;
+                            let x1 = (x as isize + r).min(wi as isize - 1) as usize;
+                            for ny in y0..=y1 {
+                                let dy = ny as isize - y as isize;
+                                let nrow = ny * wi;
+                                for nx in x0..=x1 {
+                                    let dx = nx as isize - x as isize;
+                                    if dx * dx + dy * dy <= r2 {
+                                        let nidx = nrow + nx;
+                                        if let Some(g) = clean_grid[nidx] {
+                                            if g > gi {
+                                                mask[nidx] = true;
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -418,10 +432,12 @@ fn build_centerline_layers(
         .collect()
 }
 
-fn trace_mask_to_paths(
+fn trace_mask_region_to_paths(
     mask: &[bool],
     w: u32,
     h: u32,
+    dx_px: f64,
+    dy_px: f64,
     cfg: &VectorizeConfig,
     layer_idx: usize,
 ) -> Vec<VectorPath> {
@@ -430,16 +446,47 @@ fn trace_mask_to_paths(
         .par_iter()
         .map(|loop_chain| {
             let smoothed = smooth_boundary_chain(loop_chain);
-            fit_polygon_curves(
+            let mut chain = fit_polygon_curves(
                 &smoothed,
                 cfg.roundness,
                 cfg.circle_detection,
                 cfg.curve_error_tol,
-            )
+            );
+            if dx_px != 0.0 || dy_px != 0.0 {
+                chain.start.x += dx_px;
+                chain.start.y += dy_px;
+                for seg in &mut chain.segments {
+                    match seg {
+                        PathSegment::Line { to } => {
+                            to.x += dx_px;
+                            to.y += dy_px;
+                        }
+                        PathSegment::Cubic { c1, c2, to } => {
+                            c1.x += dx_px;
+                            c1.y += dy_px;
+                            c2.x += dx_px;
+                            c2.y += dy_px;
+                            to.x += dx_px;
+                            to.y += dy_px;
+                        }
+                    }
+                }
+            }
+            chain
         })
         .collect();
 
     pack_loops_into_paths(fitted_loops, layer_idx)
+}
+
+fn trace_mask_to_paths(
+    mask: &[bool],
+    w: u32,
+    h: u32,
+    cfg: &VectorizeConfig,
+    layer_idx: usize,
+) -> Vec<VectorPath> {
+    trace_mask_region_to_paths(mask, w, h, 0.0, 0.0, cfg, layer_idx)
 }
 
 /// Group outer boundaries with their enclosed holes using signed area + point-in-polygon nesting.
@@ -1738,30 +1785,72 @@ fn build_mesh_gradient_layers(
             1isize
         }
         .min(3);
+        let edge_pad = (broad_std * 2.2).ceil().clamp(4.0, 24.0) as isize;
+        let mut cluster_pts: Vec<Vec<(isize, isize)>> = vec![Vec::new(); cluster_colors.len()];
+        for ly in 0..sh {
+            let lyi = ly as isize;
+            for lx in 0..sw {
+                let lxi = lx as isize;
+                if let Some(ci) = ext_labels[ly * sw + lx] {
+                    cluster_pts[ci].push((lxi, lyi));
+                }
+            }
+        }
         for (ci, &col) in cluster_colors.iter().enumerate() {
-            let mut mask = vec![false; wi * hi];
-            let mut has_any = false;
-            for ly in 0..sh {
-                for lx in 0..sw {
-                    let li = ly * sw + lx;
-                    if ext_labels[li] == Some(ci) {
-                        has_any = true;
-                        for dy in -dil_r..=dil_r {
-                            for dx in -dil_r..=dil_r {
-                                let nx = lx as isize + dx;
-                                let ny = ly as isize + dy;
-                                if nx >= 0 && nx < sw as isize && ny >= 0 && ny < sh as isize {
-                                    mask[(y0 + ny as usize) * wi + (x0 + nx as usize)] = true;
-                                }
-                            }
-                        }
+            let pts_ci = &cluster_pts[ci];
+            if pts_ci.is_empty() {
+                continue;
+            }
+            let (mut c_x0, mut c_y0, mut c_x1, mut c_y1) = (isize::MAX, isize::MAX, isize::MIN, isize::MIN);
+            let mut touches_left = false;
+            let mut touches_right = false;
+            let mut touches_top = false;
+            let mut touches_bottom = false;
+            for &(lxi, lyi) in pts_ci {
+                if lxi == 0 { touches_left = true; }
+                if lxi + 1 == sw as isize { touches_right = true; }
+                if lyi == 0 { touches_top = true; }
+                if lyi + 1 == sh as isize { touches_bottom = true; }
+                c_x0 = c_x0.min(lxi - dil_r);
+                c_y0 = c_y0.min(lyi - dil_r);
+                c_x1 = c_x1.max(lxi + dil_r);
+                c_y1 = c_y1.max(lyi + dil_r);
+            }
+            c_x0 = c_x0.max(0);
+            c_y0 = c_y0.max(0);
+            c_x1 = c_x1.min(sw as isize - 1);
+            c_y1 = c_y1.min(sh as isize - 1);
+            if touches_left { c_x0 -= edge_pad; }
+            if touches_right { c_x1 += edge_pad; }
+            if touches_top { c_y0 -= edge_pad; }
+            if touches_bottom { c_y1 += edge_pad; }
+
+            let lw = (c_x1 - c_x0 + 1) as usize;
+            let lh = (c_y1 - c_y0 + 1) as usize;
+            let mut local_mask = vec![false; lw * lh];
+            for &(lxi, lyi) in pts_ci {
+                let x_lo = if lxi == 0 { c_x0 } else { (lxi - dil_r).max(0) };
+                let x_hi = if lxi + 1 == sw as isize { c_x1 } else { (lxi + dil_r).min(sw as isize - 1) };
+                let y_lo = if lyi == 0 { c_y0 } else { (lyi - dil_r).max(0) };
+                let y_hi = if lyi + 1 == sh as isize { c_y1 } else { (lyi + dil_r).min(sh as isize - 1) };
+                for ny in y_lo..=y_hi {
+                    let row = (ny - c_y0) as usize * lw;
+                    for nx in x_lo..=x_hi {
+                        local_mask[row + (nx - c_x0) as usize] = true;
                     }
                 }
             }
-            if !has_any {
-                continue;
-            }
-            let vpaths = trace_mask_to_paths(&mask, pre.width, pre.height, &blob_cfg, ci);
+            let dx_px = x0 as f64 + c_x0 as f64;
+            let dy_px = y0 as f64 + c_y0 as f64;
+            let vpaths = trace_mask_region_to_paths(
+                &local_mask,
+                lw as u32,
+                lh as u32,
+                dx_px,
+                dy_px,
+                &blob_cfg,
+                ci,
+            );
             if !vpaths.is_empty() {
                 broad_blobs.push(MeshBlobGroup {
                     color: col,

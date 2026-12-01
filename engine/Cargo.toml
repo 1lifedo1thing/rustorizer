@@ -8,3 +8,7 @@ image.workspace = true
 rayon.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+resvg.workspace = true
+tiny-skia.workspace = true

@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- Primary SEO -->
+    <title>Rustorizer Changelog - Releases</title>
+    <meta name="description" content="Release history for Rustorizer: color cleanup, straight-line tracing, performance upgrades, and fixes." />
+    <link rel="canonical" href="https://rustorizer.devc.in/changelog" />
+    <meta name="robots" content="index, follow" />
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://rustorizer.devc.in/changelog" />
+    <meta property="og:site_name" content="Rustorizer" />
+    <meta property="og:title" content="Rustorizer Changelog" />
+    <meta property="og:description" content="Release history and notable improvements for Rustorizer." />
+    <meta property="og:image" content="https://rustorizer.devc.in/logo/og.png" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Rustorizer Changelog" />
+    <meta name="twitter:description" content="Release history and notable improvements for Rustorizer." />
+    <meta name="twitter:image" content="https://rustorizer.devc.in/logo/og.png" />
+
+    <!-- Favicon & manifest -->
+    <link rel="icon" type="image/x-icon" href="/logo/favicon.ico" />
+    <link rel="icon" type="image/svg+xml" href="/logo/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/logo/favicon-16x16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/logo/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/logo/favicon-48x48.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/logo/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a1a1a" media="(prefers-color-scheme: dark)" />
+
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('theme');
+                if (saved === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { }
+        })();
+    </script>
+    <style>
+        :root {
+            --bg: #fafafa;
+            --surface-1: #efefef;
+            --surface-2: #e7e7e7;
+            --surface-3: #dfdfdf;
+            --text: #111111;
+            --text-alt: #575757;
+            --text-muted: #767676;
+            --toggle-bg: #ececec;
+            --toggle-thumb: #ffffff;
+            --toggle-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+            --toggle-active-icon: #111111;
+            --toggle-inactive-icon: #8c8c8c;
+            --link: #2563eb;
+            color-scheme: light;
+        }
+
+        [data-theme="dark"] {
+            --bg: #1a1a1a;
+            --surface-1: #232323;
+            --surface-2: #2a2a2a;
+            --surface-3: #333333;
+            --text: #f2f2f2;
+            --text-alt: rgba(242, 242, 242, 0.72);
+            --text-muted: rgba(242, 242, 242, 0.48);
+            --toggle-bg: #242424;
+            --toggle-thumb: #3c3c3c;
+            --toggle-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+            --toggle-active-icon: #f2f2f2;
+            --toggle-inactive-icon: #737373;
+            --link: #7fb0f7;
+            color-scheme: dark;
+        }
+
+        @font-face {
+            font-family: 'Saans';
+            src: url('/font/SaansVariable.woff2') format('woff2');
+            font-weight: 100 900;
+            font-style: normal;
+            font-display: swap;
+        }
+
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        * {
+            -webkit-tap-highlight-color: transparent;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        ::-webkit-scrollbar {
+            width: 0;
+            height: 0;
+            display: none;
+        }
+
+        html,
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: 'Saans', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-weight: 440;
+            font-variation-settings: "wght" 440;
+            font-size: 15px;
+            line-height: 22px;
+            letter-spacing: -0.01em;
+            overscroll-behavior: none;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+
+        html {
+            min-height: 100dvh;
+        }
+
+        body {
+            min-height: 100dvh;
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            padding: 48px 24px 72px;
+        }
+
+        main {
+            width: 100%;
+            max-width: 600px;
+        }
+
+        a {
+            color: var(--link);
+            text-decoration: none;
+            transition: opacity 0.15s ease;
+        }
+
+        a:hover {
+            opacity: 0.8;
+        }
+
+        :focus-visible {
+            outline: 2px solid var(--text);
+            outline-offset: 2px;
+        }
+
+        /* Brand header */
+        .brand {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 36px;
+        }
+
+        .brand-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .brand-logo {
+            width: 38px;
+            height: 38px;
+            display: block;
+            flex-shrink: 0;
+        }
+
+        .brand-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .brand-name {
+            font-size: 15px;
+            line-height: 18px;
+            color: var(--text);
+            font-weight: 630;
+            font-variation-settings: "wght" 630;
+        }
+
+        .brand-url {
+            font-size: 14.5px;
+            line-height: 18px;
+            color: var(--text-muted);
+        }
+
+        .brand-url:hover {
+            color: var(--text);
+            opacity: 1;
+        }
+
+        .theme-toggle {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            padding: 2px;
+            border-radius: 9999px;
+            background-color: var(--toggle-bg);
+            border: 0;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+
+        .theme-thumb {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background-color: var(--toggle-thumb);
+            box-shadow: var(--toggle-thumb-shadow);
+            transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+            pointer-events: none;
+        }
+
+        [data-theme="dark"] .theme-thumb {
+            transform: translateX(24px);
+        }
+
+        .theme-option {
+            position: relative;
+            z-index: 1;
+            width: 24px;
+            height: 24px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--toggle-inactive-icon);
+        }
+
+        html:not([data-theme="dark"]) .theme-option-light,
+        [data-theme="dark"] .theme-option-dark {
+            color: var(--toggle-active-icon);
+        }
+
+        /* Title & top links */
+        .page-head {
+            margin-bottom: 28px;
+        }
+
+        .doc-title {
+            font-size: 24px;
+            line-height: 1.2;
+            letter-spacing: -0.025em;
+            font-weight: 630;
+            font-variation-settings: "wght" 630;
+            margin-bottom: 8px;
+        }
+
+        .page-sub {
+            color: var(--text-alt);
+            margin-bottom: 12px;
+        }
+
+        .nav-links {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 13.5px;
+            color: var(--text-muted);
+        }
+
+        .nav-links a {
+            color: var(--text-muted);
+        }
+
+        .nav-links a:hover {
+            color: var(--text);
+            opacity: 1;
+        }
+
+        /* Version list */
+        .release-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .release-card {
+            background: var(--surface-1);
+            border-radius: 14px;
+            overflow: hidden;
+            transition: background-color 0.15s ease;
+        }
+
+        .release-trigger {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 18px 20px;
+            background: transparent;
+            border: 0;
+            color: inherit;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+            transition: background-color 0.15s ease;
+        }
+
+        .release-trigger:hover {
+            background: var(--surface-2);
+        }
+
+        .release-main {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .release-top {
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .release-ver {
+            font-size: 16px;
+            line-height: 21px;
+            font-weight: 630;
+            font-variation-settings: "wght" 630;
+            color: var(--text);
+        }
+
+        .release-date {
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .release-title {
+            font-size: 14.5px;
+            line-height: 20px;
+            color: var(--text-alt);
+        }
+
+        .release-chevron {
+            width: 18px;
+            height: 18px;
+            color: var(--text-muted);
+            flex-shrink: 0;
+            transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), color 0.15s ease;
+        }
+
+        .release-card.open .release-chevron {
+            transform: rotate(90deg);
+            color: var(--text);
+        }
+
+        /* Expanded detail view */
+        .release-detail {
+            display: none;
+            padding: 4px 20px 20px;
+        }
+
+        .release-card.open .release-detail {
+            display: block;
+        }
+
+        .pill-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 16px;
+        }
+
+        .pill-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 13px;
+            border: 0;
+            border-radius: 9999px;
+            background: var(--surface-2);
+            color: var(--text);
+            font: inherit;
+            font-size: 13px;
+            line-height: 1;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+        }
+
+        .pill-btn:hover {
+            background: var(--surface-3);
+        }
+
+        .pill-btn.active {
+            background: var(--text);
+            color: var(--bg);
+        }
+
+        .detail-items {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .detail-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            font-size: 14.5px;
+            line-height: 21px;
+            color: var(--text-alt);
+        }
+
+        .item-pill {
+            flex-shrink: 0;
+            margin-top: 2px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 4px 10px;
+            border-radius: 9999px;
+            background: var(--surface-2);
+            color: var(--text);
+            font-size: 12px;
+            line-height: 1;
+            font-weight: 500;
+        }
+
+        .detail-item-text strong,
+        .detail-item-text code {
+            color: var(--text);
+        }
+
+        code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.87em;
+            background: var(--surface-2);
+            border-radius: 5px;
+            padding: 1px 5px;
+        }
+
+        .empty-state {
+            padding: 20px;
+            background: var(--surface-1);
+            border-radius: 14px;
+            color: var(--text-muted);
+            font-size: 14px;
+        }
+
+        .signoff {
+            margin-top: 40px;
+            font-size: 13.5px;
+            color: var(--text-muted);
+        }
+
+        .credit {
+            margin-top: 4px;
+            font-size: 13.5px;
+            color: var(--text-muted);
+        }
+
+        @media (max-width: 600px) {
+            body {
+                padding: 28px 16px 56px;
+            }
+
+            .release-trigger {
+                padding: 16px;
+            }
+
+            .release-detail {
+                padding: 2px 16px 18px;
+            }
+        }
+
+        html.theme-anim,
+        html.theme-anim *,
+        html.theme-anim *::before,
+        html.theme-anim *::after {
+            transition:
+                background-color 0.25s ease,
+                color 0.25s ease,
+                fill 0.25s ease,
+                stroke 0.25s ease;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before,
+            *::after {
+                animation: none !important;
+                transition: none !important;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <header class="brand">
+            <div class="brand-left">
+                <a href="/" aria-label="Rustorizer home">
+                    <svg class="brand-logo" xmlns="http://www.w3.org/2000/svg" width="38" height="38"
+                        viewBox="0 0 128 128" fill="#81ACEC" aria-hidden="true">
+                        <path
+                            d="M64 14.93c3.36 0 7.46 1.22 13.21 8.95.26.35 11.23 14.75 11.23 22.72 0 10.28-8.51 13.17-24.44 13.17S39.56 56.88 39.56 46.6c0-7.97 10.97-22.37 11.23-22.72 5.75-7.73 9.85-8.95 13.21-8.95" />
+                        <circle cx="34.66" cy="88" r="24" fill-opacity=".50" />
+                        <path fill-opacity=".28"
+                            d="M85.31 64.09H96.1c11.05 0 18.53 7.48 18.53 18.52v10.8c0 11.05-7.48 18.53-18.53 18.53H85.31c-11.05 0-18.53-7.48-18.53-18.53v-10.8c0-11.04 7.48-18.52 18.53-18.52" />
+                    </svg>
+                </a>
+                <div class="brand-meta">
+                    <div class="brand-name">Rustorizer</div>
+                    <a href="https://github.com/dqev/rustorizer" class="brand-url" target="_blank"
+                        rel="noopener noreferrer">github.com/dqev/rustorizer</a>
+                </div>
+            </div>
+
+            <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Toggle dark theme"
+                aria-pressed="false">
+                <span class="theme-thumb" aria-hidden="true"></span>
+                <span class="theme-option theme-option-light" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="4"></circle>
+                        <path d="M12 2v2"></path>
+                        <path d="M12 20v2"></path>
+                        <path d="m4.93 4.93 1.41 1.41"></path>
+                        <path d="m17.66 17.66 1.41 1.41"></path>
+                        <path d="M2 12h2"></path>
+                        <path d="M20 12h2"></path>
+                        <path d="m6.34 17.66-1.41 1.41"></path>
+                        <path d="m19.07 4.93-1.41 1.41"></path>
+                    </svg>
+                </span>
+                <span class="theme-option theme-option-dark" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+                    </svg>
+                </span>
+            </button>
+        </header>
+
+        <div class="page-head">
+            <h1 class="doc-title">Changelog</h1>
+            <p class="page-sub">Select a version to inspect its changes.</p>
+            <nav class="nav-links" aria-label="Site links">
+                <a href="/">Home</a>
+                <span aria-hidden="true">&middot;</span>
+                <a href="/docs">Docs</a>
+            </nav>
+        </div>
+
+        <section class="release-list" id="releaseList" aria-label="Versions"></section>
+
+        <p class="signoff">Rustorizer &middot; MIT License</p>
+        <p class="credit">Built by <a href="https://x.com/devchauhann3" target="_blank"
+                rel="noopener noreferrer">Dev Chauhan</a></p>
+    </main>
+
+    <!-- Single-source releases manifest is injected here by the API server, or fetched from /changelog/releases.json on static hosts. -->
+    <script id="embedded-releases" type="application/json">__RUSTORIZER_RELEASES_JSON__</script>
+    <script>
+        (function () {
+            var btn = document.getElementById('theme-toggle');
+            var root = document.documentElement;
+
+            function syncState() {
+                var isDark = root.getAttribute('data-theme') === 'dark';
+                btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+            }
+            syncState();
+
+            var themeTimer = null;
+            btn.addEventListener('click', function () {
+                var nextDark = root.getAttribute('data-theme') !== 'dark';
+                root.classList.add('theme-anim');
+                if (nextDark) {
+                    root.setAttribute('data-theme', 'dark');
+                } else {
+                    root.removeAttribute('data-theme');
+                }
+                try {
+                    localStorage.setItem('theme', nextDark ? 'dark' : 'light');
+                } catch (e) { }
+                syncState();
+                window.clearTimeout(themeTimer);
+                themeTimer = window.setTimeout(function () {
+                    root.classList.remove('theme-anim');
+                }, 260);
+            });
+
+            var CATEGORIES = [
+                { key: 'added', label: 'Added' },
+                { key: 'improved', label: 'Improved' },
+                { key: 'fixed', label: 'Fixed' }
+            ];
+
+            function el(tag, className, text) {
+                var node = document.createElement(tag);
+                if (className) node.className = className;
+                if (text !== undefined) node.textContent = text;
+                return node;
+            }
+
+            function renderList(releases) {
+                var list = document.getElementById('releaseList');
+                list.innerHTML = '';
+
+                if (!Array.isArray(releases) || !releases.length) {
+                    list.appendChild(el('div', 'empty-state', 'No releases recorded yet.'));
+                    return;
+                }
+
+                var initialHash = window.location.hash ? window.location.hash.slice(1) : '';
+                var openId = releases.some(function (r) { return r.id === initialHash; }) ? initialHash : null;
+                var filterByRelease = {};
+
+                function buildItems(container, rel, filterKey) {
+                    container.innerHTML = '';
+                    CATEGORIES.forEach(function (cat) {
+                        if (filterKey !== 'all' && filterKey !== cat.key) return;
+                        var entries = rel[cat.key];
+                        if (!Array.isArray(entries)) return;
+                        entries.forEach(function (text) {
+                            var li = el('li', 'detail-item');
+                            li.appendChild(el('span', 'item-pill', cat.label));
+                            li.appendChild(el('span', 'detail-item-text', text));
+                            container.appendChild(li);
+                        });
+                    });
+                }
+
+                function updateAll() {
+                    Array.prototype.forEach.call(list.children, function (card) {
+                        var id = card.getAttribute('data-release-id');
+                        var isOpen = id === openId;
+                        card.classList.toggle('open', isOpen);
+                        var trigger = card.querySelector('.release-trigger');
+                        if (trigger) trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                    });
+                }
+
+                releases.forEach(function (rel) {
+                    var card = el('article', 'release-card');
+                    card.id = rel.id;
+                    card.setAttribute('data-release-id', rel.id);
+
+                    var trigger = el('button', 'release-trigger');
+                    trigger.type = 'button';
+                    trigger.setAttribute('aria-expanded', 'false');
+
+                    var main = el('div', 'release-main');
+                    var top = el('div', 'release-top');
+                    top.appendChild(el('span', 'release-ver', rel.version));
+                    if (rel.date) top.appendChild(el('span', 'release-date', rel.date));
+                    main.appendChild(top);
+                    if (rel.title) main.appendChild(el('div', 'release-title', rel.title));
+                    trigger.appendChild(main);
+
+                    trigger.insertAdjacentHTML(
+                        'beforeend',
+                        '<svg class="release-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+                        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                        '<path d="m9 18 6-6-6-6"/></svg>'
+                    );
+
+                    var detail = el('div', 'release-detail');
+                    var presentCats = CATEGORIES.filter(function (cat) {
+                        return Array.isArray(rel[cat.key]) && rel[cat.key].length > 0;
+                    });
+
+                    var ul = el('ul', 'detail-items');
+                    filterByRelease[rel.id] = 'all';
+
+                    if (presentCats.length > 1) {
+                        var pills = el('div', 'pill-row');
+                        pills.setAttribute('role', 'tablist');
+                        var allBtn = el('button', 'pill-btn active', 'All');
+                        allBtn.type = 'button';
+                        allBtn.setAttribute('data-filter', 'all');
+                        pills.appendChild(allBtn);
+
+                        presentCats.forEach(function (cat) {
+                            var b = el('button', 'pill-btn', cat.label);
+                            b.type = 'button';
+                            b.setAttribute('data-filter', cat.key);
+                            pills.appendChild(b);
+                        });
+
+                        pills.addEventListener('click', function (ev) {
+                            var target = ev.target.closest('.pill-btn');
+                            if (!target) return;
+                            var fk = target.getAttribute('data-filter');
+                            filterByRelease[rel.id] = fk;
+                            Array.prototype.forEach.call(pills.children, function (p) {
+                                p.classList.toggle('active', p === target);
+                            });
+                            buildItems(ul, rel, fk);
+                        });
+                        detail.appendChild(pills);
+                    }
+
+                    buildItems(ul, rel, 'all');
+                    detail.appendChild(ul);
+
+                    trigger.addEventListener('click', function () {
+                        openId = openId === rel.id ? null : rel.id;
+                        if (openId) {
+                            try { history.replaceState(null, '', '#' + openId); } catch (e) { }
+                        } else {
+                            try { history.replaceState(null, '', window.location.pathname); } catch (e) { }
+                        }
+                        updateAll();
+                    });
+
+                    card.appendChild(trigger);
+                    card.appendChild(detail);
+                    list.appendChild(card);
+                });
+
+                updateAll();
+            }
+
+            function loadReleases() {
+                var emb = document.getElementById('embedded-releases');
+                var raw = emb ? emb.textContent.trim() : '';
+                if (raw && raw.charAt(0) === '[') {
+                    try {
+                        renderList(JSON.parse(raw));
+                        return;
+                    } catch (e) { }
+                }
+                fetch('/changelog/releases.json')
+                    .then(function (r) { return r.json(); })
+                    .then(renderList)
+                    .catch(function () { renderList([]); });
+            }
+
+            loadReleases();
+        })();
+    </script>
+</body>
+
+</html>

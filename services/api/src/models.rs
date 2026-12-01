@@ -37,17 +37,17 @@ fn default_palette_counts() -> Vec<usize> {
 }
 
 #[derive(Serialize)]
-pub struct PaletteResponse {
-    pub palettes: Vec<Vec<Rgb8>>,
+pub(crate) struct PaletteResponse {
+    pub(crate) palettes: Vec<Vec<Rgb8>>,
 }
 
 #[derive(Serialize)]
-pub struct HealthResponse {
-    pub status: &'static str,
-    pub version: &'static str,
+pub(crate) struct HealthResponse {
+    pub(crate) status: &'static str,
+    pub(crate) version: &'static str,
 }
 
 #[derive(Serialize)]
-pub struct ErrorResponse {
-    pub error: String,
+pub(crate) struct ErrorResponse {
+    pub(crate) error: String,
 }

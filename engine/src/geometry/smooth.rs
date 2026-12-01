@@ -250,7 +250,8 @@ fn smooth_closed_loop(pts: &[GridPt]) -> SmoothedPolygon {
         };
     }
 
-    // Prefer starting at a sharp 90-degree corner with long straight legs (keeps rectangle/border exact).
+    // Prefer starting at a sharp 90-degree corner with long straight legs, or fall back to
+    // the strongest non-axis turning corner so triangles/stars/rotated boxes don't split mid-edge.
     let mut best_start = 0usize;
     let mut best_corner_score = 0i64;
     for i in 0..m {
@@ -262,15 +263,16 @@ fn smooth_closed_loop(pts: &[GridPt]) -> SmoothedPolygon {
         let dx2 = nxt.x - cur.x;
         let dy2 = nxt.y - cur.y;
         if dx1 * dx2 + dy1 * dy2 == 0 {
-            // Walk straight run length backwards & forwards.
             let mut b = 1usize;
-            while b < m / 2 && (pts[(i + m - b - 1) % m].x - pts[(i + m - b) % m].x).signum() == -dx1.signum()
+            while b < m / 2
+                && (pts[(i + m - b - 1) % m].x - pts[(i + m - b) % m].x).signum() == -dx1.signum()
                 && (pts[(i + m - b - 1) % m].y - pts[(i + m - b) % m].y).signum() == -dy1.signum()
             {
                 b += 1;
             }
             let mut f = 1usize;
-            while f < m / 2 && (pts[(i + f + 1) % m].x - pts[(i + f) % m].x).signum() == dx2.signum()
+            while f < m / 2
+                && (pts[(i + f + 1) % m].x - pts[(i + f) % m].x).signum() == dx2.signum()
                 && (pts[(i + f + 1) % m].y - pts[(i + f) % m].y).signum() == dy2.signum()
             {
                 f += 1;
@@ -279,6 +281,29 @@ fn smooth_closed_loop(pts: &[GridPt]) -> SmoothedPolygon {
             if score > best_corner_score {
                 best_corner_score = score;
                 best_start = i;
+            }
+        }
+    }
+    if best_corner_score == 0 && m >= 16 {
+        let win = (m / 16).clamp(4, 12);
+        let mut best_turn = -1.0f64;
+        for i in 0..m {
+            let p_back = pts[(i + m - win) % m];
+            let p_cur = pts[i];
+            let p_fwd = pts[(i + win) % m];
+            let v1x = (p_cur.x - p_back.x) as f64;
+            let v1y = (p_cur.y - p_back.y) as f64;
+            let v2x = (p_fwd.x - p_cur.x) as f64;
+            let v2y = (p_fwd.y - p_cur.y) as f64;
+            let l1 = (v1x * v1x + v1y * v1y).sqrt();
+            let l2 = (v2x * v2x + v2y * v2y).sqrt();
+            if l1 > 1.0 && l2 > 1.0 {
+                let cos_t = ((v1x * v2x + v1y * v2y) / (l1 * l2)).clamp(-1.0, 1.0);
+                let turn = 1.0 - cos_t;
+                if turn > best_turn {
+                    best_turn = turn;
+                    best_start = i;
+                }
             }
         }
     }
