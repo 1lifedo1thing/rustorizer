@@ -1,5 +1,6 @@
 use crate::curve_fit::{signed_area, FittedChain, PathSegment};
 use crate::smooth::Point2;
+use crate::topology::GridPt;
 
 #[derive(Clone, Copy, Debug)]
 pub struct CircleFit {
@@ -21,8 +22,8 @@ pub struct EllipseFit {
 
 /// Attempt a Taubin algebraic circle fit on a closed smoothed polygon.
 /// Returns `Some(CircleFit)` when the loop matches a full circle within radial tolerance.
-pub fn detect_circle(pts: &[Point2], roundness: u8) -> Option<CircleFit> {
-    if roundness == 0 || pts.len() < 8 {
+fn detect_circle_with_tol(pts: &[Point2], roundness: u8, raw_grid: bool) -> Option<CircleFit> {
+    if roundness == 0 || pts.len() < 6 {
         return None;
     }
 
@@ -102,12 +103,29 @@ pub fn detect_circle(pts: &[Point2], roundness: u8) -> Option<CircleFit> {
         return None;
     }
 
-    let max_allowed = (0.85_f64).max(0.035 * r);
-    let rms_allowed = (0.45_f64).max(0.018 * r);
+    let max_allowed = if raw_grid {
+        if r <= 24.0 {
+            1.05
+        } else {
+            (0.85_f64).max(0.030 * r).min(1.8)
+        }
+    } else {
+        (0.85_f64).max(0.035 * r)
+    };
+    let rms_allowed = if raw_grid {
+        if r <= 24.0 {
+            0.55
+        } else {
+            (0.45_f64).max(0.015 * r).min(0.95)
+        }
+    } else {
+        (0.45_f64).max(0.018 * r)
+    };
     let mut max_err = 0.0f64;
     let mut sq_err = 0.0f64;
     let mut angles = Vec::with_capacity(pts.len());
-    for p in pts {
+    for i in 0..pts.len() {
+        let p = pts[i];
         let dx = p.x - cx;
         let dy = p.y - cy;
         let dist = (dx * dx + dy * dy).sqrt();
@@ -120,6 +138,15 @@ pub fn detect_circle(pts: &[Point2], roundness: u8) -> Option<CircleFit> {
         }
         sq_err += err * err;
         angles.push(dy.atan2(dx));
+
+        // Guard against polygons (e.g. hexagons/squares) matching circles only at vertices.
+        let p_next = pts[(i + 1) % pts.len()];
+        let mid_x = 0.5 * (p.x + p_next.x);
+        let mid_y = 0.5 * (p.y + p_next.y);
+        let mid_err = ((mid_x - cx).hypot(mid_y - cy) - r).abs();
+        if mid_err > max_allowed.max(0.065 * r) {
+            return None;
+        }
     }
     if (sq_err / n).sqrt() > rms_allowed {
         return None;
@@ -213,8 +240,37 @@ pub fn circle_to_bezier_chain(c: CircleFit, ccw_screen: bool) -> FittedChain {
     }
 }
 
+/// Fit a circle or ellipse directly from an unsmoothed pixel boundary chain (`GridPt`),
+/// recovering small blurry raster ovals/circles that corridor smoothing collapses into pentagons.
+pub fn detect_primitive_from_raw(raw_pts: &[GridPt], roundness: u8) -> Option<FittedChain> {
+    if roundness == 0 || raw_pts.len() < 16 {
+        return None;
+    }
+    let pts: Vec<Point2> = raw_pts
+        .iter()
+        .map(|p| Point2::new(p.x as f64, p.y as f64))
+        .collect();
+    let ccw_screen = signed_area(&pts) < 0.0;
+
+    if let Some(c) = detect_circle_with_tol(&pts, roundness, true) {
+        return Some(circle_to_bezier_chain(c, ccw_screen));
+    }
+    if let Some(e) = detect_ellipse_with_tol(&pts, roundness, true) {
+        return Some(ellipse_to_bezier_chain(e, ccw_screen));
+    }
+    None
+}
+
+pub fn detect_circle(pts: &[Point2], roundness: u8) -> Option<CircleFit> {
+    detect_circle_with_tol(pts, roundness, false)
+}
+
 pub fn detect_ellipse(pts: &[Point2], roundness: u8) -> Option<EllipseFit> {
-    if roundness == 0 || pts.len() < 10 {
+    detect_ellipse_with_tol(pts, roundness, false)
+}
+
+fn detect_ellipse_with_tol(pts: &[Point2], roundness: u8, raw_grid: bool) -> Option<EllipseFit> {
+    if roundness == 0 || pts.len() < 6 {
         return None;
     }
     let area = signed_area(pts);
@@ -272,11 +328,31 @@ pub fn detect_ellipse(pts: &[Point2], roundness: u8) -> Option<EllipseFit> {
         std::f64::consts::FRAC_PI_2
     };
     let (sin, cos) = rotation.sin_cos();
-    let max_allowed = (0.58_f64).max(0.032 * rx);
+    let max_allowed = if raw_grid {
+        if rx <= 24.0 {
+            1.05
+        } else {
+            (0.58_f64).max(0.026 * rx).min(1.6)
+        }
+    } else if n < 10 {
+        (0.75_f64).max(0.045 * rx)
+    } else {
+        (0.58_f64).max(0.032 * rx)
+    };
+    let rms_allowed = if raw_grid {
+        if rx <= 24.0 {
+            0.56
+        } else {
+            (0.42_f64).max(0.016 * rx).min(0.85)
+        }
+    } else {
+        (0.42_f64).max(0.022 * rx)
+    };
     let mut max_err = 0.0f64;
+    let mut sq_err = 0.0f64;
     let mut angles = Vec::with_capacity(n);
 
-    for p in pts {
+    let ellipse_err = |p: Point2| -> Option<(f64, f64, f64)> {
         let ox = p.x - cx;
         let oy = p.y - cy;
         let lx = ox * cos + oy * sin;
@@ -288,14 +364,31 @@ pub fn detect_ellipse(pts: &[Point2], roundness: u8) -> Option<EllipseFit> {
         if glen < 1e-12 {
             return None;
         }
-        let err = (val / glen).abs();
+        Some(((val / glen).abs(), lx, ly))
+    };
+
+    for i in 0..n {
+        let p = pts[i];
+        let (err, lx, ly) = ellipse_err(p)?;
         if err > max_allowed {
             return None;
         }
         if err > max_err {
             max_err = err;
         }
+        sq_err += err * err;
         angles.push((ly / ry).atan2(lx / rx));
+
+        // Verify chord midpoints stay on the ellipse so polygons/chamfered rects are never fitted.
+        let p_next = pts[(i + 1) % n];
+        let mid = Point2::new(0.5 * (p.x + p_next.x), 0.5 * (p.y + p_next.y));
+        let (mid_err, _, _) = ellipse_err(mid)?;
+        if mid_err > max_allowed.max(0.08 * rx) {
+            return None;
+        }
+    }
+    if (sq_err / n as f64).sqrt() > rms_allowed {
+        return None;
     }
 
     angles.sort_by(|u, v| u.total_cmp(v));

@@ -89,3 +89,89 @@ fn regression_sharp_star_and_curved_lens_preserve_intended_geometry() {
     assert!(cubics >= 2, "real curves flattened: {}", lens_report.res.document.svg);
     assert!(lens_report.acc_at_24 >= 0.99, "acc={}", lens_report.acc_at_24);
 }
+
+#[test]
+fn regression_blurry_organic_curves_and_small_oval_eyes_stay_smooth() {
+    use image::{imageops::blur, Rgba, RgbaImage};
+    use vector_core::vectorize_rgba;
+
+    let (w, h) = (140u32, 120u32);
+    let mut img = RgbaImage::from_pixel(w, h, Rgba([168, 152, 245, 0]));
+    for y in 0..h {
+        for x in 0..w {
+            let fx = (x as f32 / w as f32) * 2.0 - 1.0;
+            let fy = (y as f32 / h as f32) * 2.0 - 1.0;
+            let bx = fx - 0.12 * fy;
+            let by = fy + 0.08;
+            let in_top = (bx / 0.68).powi(2) + (by / 0.68).powi(2) <= 1.0 && fy <= 0.35;
+            let l1 = ((fx + 0.42) / 0.24).powi(2) + ((fy - 0.36) / 0.38).powi(2) <= 1.0;
+            let l2 = ((fx + 0.02) / 0.23).powi(2) + ((fy - 0.32) / 0.36).powi(2) <= 1.0;
+            let l3 = ((fx - 0.38) / 0.24).powi(2) + ((fy - 0.26) / 0.34).powi(2) <= 1.0;
+            let in_mid = bx.abs() <= 0.62 && fy >= -0.05 && fy <= 0.36;
+            let body = in_top || in_mid || l1 || l2 || l3;
+            let e1 = ((fx - 0.14) / 0.075).powi(2) + ((fy + 0.22) / 0.105).powi(2) <= 1.0;
+            let e2 = ((fx - 0.38) / 0.075).powi(2) + ((fy + 0.22) / 0.105).powi(2) <= 1.0;
+            if body && !e1 && !e2 {
+                img.put_pixel(x, y, Rgba([168, 152, 245, 255]));
+            }
+        }
+    }
+    let blurry_ghost = blur(&img, 1.4);
+    let res = vectorize_rgba(&blurry_ghost, &VectorizeConfig::default()).unwrap();
+    let p_d = &res.document.layers[0].paths[0].d;
+
+    // Outer body + 2 eye subpaths -> must contain smooth cubic curves on body AND eyes (no pentagon eyes).
+    let cubic_cmds = p_d.bytes().filter(|&b| b == b'c' || b == b'C').count();
+    let line_cmds = p_d.bytes().filter(|&b| b == b'l' || b == b'L').count();
+    assert!(cubic_cmds >= 4, "expected smooth curves on body & eyes, got: {p_d}");
+    assert!(line_cmds <= 5, "too many broken corner lines ({line_cmds}), got: {p_d}");
+}
+
+#[test]
+fn regression_circle_primitives_keep_exact_radius_without_overlap() {
+    use image::{Rgba, RgbaImage};
+    use vector_core::config::Algorithm;
+    use vector_core::vectorize_rgba;
+
+    let (w, h) = (260u32, 260u32);
+    let mut hard = RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]));
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f32 + 0.5 - 110.0;
+            let dy = y as f32 + 0.5 - 110.0;
+            if dx * dx + dy * dy <= 70.0 * 70.0 {
+                hard.put_pixel(x, y, Rgba([220, 40, 40, 255]));
+            }
+        }
+    }
+
+    let mut aa = RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]));
+    for y in 0..h {
+        for x in 0..w {
+            let dist = ((x as f32 + 0.5 - 130.0).hypot(y as f32 + 0.5 - 130.0)) - 90.0;
+            let cov = (0.5 - dist).clamp(0.0, 1.0);
+            let v = (255.0 * (1.0 - cov)).round() as u8;
+            aa.put_pixel(x, y, Rgba([v, v, v, 255]));
+        }
+    }
+
+    for (img, expected_circle, algo) in [
+        (&hard, r#"cx="1100.0" cy="1100.0" r="700.0""#, Algorithm::NoOverlap),
+        (&hard, r#"cx="1100.0" cy="1100.0" r="700.0""#, Algorithm::Single),
+        (&aa, r#"cx="1300.0" cy="1300.0" r="900.0""#, Algorithm::NoOverlap),
+        (&aa, r#"cx="1300.0" cy="1300.0" r="900.0""#, Algorithm::Single),
+    ] {
+        let cfg = VectorizeConfig {
+            algorithm: algo,
+            roundness: 5,
+            emit_circle_primitives: true,
+            ..VectorizeConfig::default()
+        };
+        let res = vectorize_rgba(img, &cfg).unwrap();
+        assert!(
+            res.document.svg.contains(expected_circle),
+            "expected {expected_circle} for {algo:?}, got: {}",
+            res.document.svg
+        );
+    }
+}

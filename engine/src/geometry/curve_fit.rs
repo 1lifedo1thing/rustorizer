@@ -225,6 +225,17 @@ fn fit_closed_loop_potrace(
     let mut corner_flags = vec![false; n];
     let mut any_corner = false;
 
+    let signed_turn_at = |k: usize| -> f64 {
+        let a = pts[(k + n - 1) % n];
+        let b = pts[k];
+        let c = pts[(k + 1) % n];
+        let ax = b.x - a.x;
+        let ay = b.y - a.y;
+        let bx = c.x - b.x;
+        let by = c.y - b.y;
+        (ax * by - ay * bx).atan2(ax * bx + ay * by)
+    };
+
     for i in 0..n {
         let p_prev = pts[(i + n - 1) % n];
         let p_cur = pts[i];
@@ -248,23 +259,36 @@ fn fit_closed_loop_potrace(
             let by = p_next.y - p_cur.y;
             (ax * bx + ay * by) / (l1 * l2).max(1e-12)
         };
-        let long_sharp =
-            (l1.min(l2) >= 14.0 && cos_turn < 0.35) || (l1.min(l2) >= 28.0 && cos_turn < 0.94);
-        let short_smooth_fillet = l1.min(l2) < 16.0 && cos_turn > 0.45;
+        let cur_turn = signed_turn_at(i);
+        let prev_turn = signed_turn_at((i + n - 1) % n);
+        let next_turn = signed_turn_at((i + 1) % n);
+        let smooth_curve_neighbor = cos_turn >= 0.34
+            && ((cur_turn * prev_turn > 0.0 && prev_turn.abs() >= 0.17)
+                || (cur_turn * next_turn > 0.0 && next_turn.abs() >= 0.17));
+
+        let long_sharp = l1.min(l2) >= 14.0 && cos_turn < 0.25;
+        let short_smooth_fillet = (l1.min(l2) < 16.0 && cos_turn > 0.35) || smooth_curve_neighbor;
         let mut scale_corner = false;
-        let mut arc_like = false;
-        if scale_d > 0.2 && l1.max(l2) <= 4.0 && !short_smooth_fillet {
-            let ang_s = turn_angle_arc(pts, &cum, perim, cum[i], scale_d);
-            let ang_l = turn_angle_arc(pts, &cum, perim, cum[i], scale_d * 2.0);
+        let mut arc_like = smooth_curve_neighbor;
+        let probe_d = (l1.min(l2) * 0.48).clamp(scale_d.max(1.5), 14.0);
+        if probe_d > 0.2 && perim > probe_d * 4.2 && !short_smooth_fillet {
+            let ang_s = turn_angle_arc(pts, &cum, perim, cum[i], probe_d);
+            let ang_l = turn_angle_arc(pts, &cum, perim, cum[i], probe_d * 2.0);
             let ratio = if ang_l > 1e-6 { ang_s / ang_l } else { 1.0 };
-            if ang_s >= 0.45 && ratio >= 0.74 {
+            if ang_s >= 0.48 && ratio >= 0.78 {
                 scale_corner = true;
-            } else if ratio < 0.68 {
+            } else if cos_turn > 0.20 && ratio < 0.74 {
                 arc_like = true;
             }
         }
+        let obtuse_poly_corner =
+            l1.min(l2) >= 26.0 && cos_turn < 0.88 && !arc_like && (cos_turn < 0.50 || scale_corner);
+        let alpha_corner = alpha >= alpha_max
+            && !short_smooth_fillet
+            && !arc_like
+            && (l1.min(l2) <= 4.5 || cos_turn < 0.25 || scale_corner);
 
-        if long_sharp || scale_corner || (alpha >= alpha_max && !short_smooth_fillet && !arc_like) {
+        if long_sharp || obtuse_poly_corner || scale_corner || alpha_corner {
             any_corner = true;
             corner_flags[i] = true;
             pieces.push(Piece {
@@ -418,11 +442,13 @@ fn fit_open_chain_potrace(
             let by = p_next.y - p_cur.y;
             (ax * bx + ay * by) / (l1 * l2).max(1e-12)
         };
-        let long_sharp =
-            (l1.min(l2) >= 14.0 && cos_turn < 0.35) || (l1.min(l2) >= 28.0 && cos_turn < 0.94);
-        let short_smooth_fillet = l1.min(l2) < 16.0 && cos_turn > 0.45;
+        let long_sharp = (l1.min(l2) >= 14.0 && cos_turn < 0.25)
+            || (l1.min(l2) >= 28.0 && cos_turn < 0.65);
+        let short_smooth_fillet = l1.min(l2) < 16.0 && cos_turn > 0.35;
+        let alpha_corner =
+            alpha >= alpha_max && !short_smooth_fillet && (l1.min(l2) <= 4.5 || cos_turn < 0.25);
 
-        if long_sharp || (alpha >= alpha_max && !short_smooth_fillet) {
+        if long_sharp || alpha_corner {
             if dist_point_to_line(prev_pt, prev_pt, p_cur) >= 0.0 {
                 segs.push(PathSegment::Line { to: p_cur });
             }
@@ -867,9 +893,14 @@ fn try_fit_segmented_runs(
         let s = breaks[bi].0;
         let e = breaks[(bi + 1) % sc].0;
         let sp = collect_span(s, e);
+        let both_corners = breaks[bi].1 && breaks[(bi + 1) % sc].1;
         let dir = if sp.len() == 2 {
-            let d = normalize(sp[1].x - sp[0].x, sp[1].y - sp[0].y);
-            (d != (0.0, 0.0)).then_some(d)
+            if both_corners || sp[0].dist(sp[1]) >= 24.0_f64.max(perim * 0.08) {
+                let d = normalize(sp[1].x - sp[0].x, sp[1].y - sp[0].y);
+                (d != (0.0, 0.0)).then_some(d)
+            } else {
+                None
+            }
         } else {
             let p0 = sp[0];
             let p1 = *sp.last().unwrap();

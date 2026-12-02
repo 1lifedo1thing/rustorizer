@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use rayon::prelude::*;
 
 use crate::centerline::trace_centerline_mask;
+use crate::circle::detect_primitive_from_raw;
 use crate::color::Rgb8;
 use crate::config::{Algorithm, VectorizeConfig};
 use crate::curve_fit::{fit_polygon_curves, signed_area, FittedChain, PathSegment};
@@ -294,15 +295,7 @@ fn build_no_overlap_layers(
 
     let fitted_arcs: Vec<FittedChain> = arcs
         .par_iter()
-        .map(|arc| {
-            let smoothed = smooth_boundary_chain(&arc.chain);
-            fit_polygon_curves(
-                &smoothed,
-                cfg.roundness,
-                cfg.circle_detection && arc.chain.closed,
-                cfg.curve_error_tol,
-            )
-        })
+        .map(|arc| fit_boundary_chain(&arc.chain, cfg))
         .collect();
 
     let mut layers = Vec::new();
@@ -355,15 +348,7 @@ fn build_border_layer(
     let (arcs, _) = extract_planar_arcs(clean_grid, w, h);
     let fitted: Vec<FittedChain> = arcs
         .par_iter()
-        .map(|arc| {
-            let smoothed = smooth_boundary_chain(&arc.chain);
-            fit_polygon_curves(
-                &smoothed,
-                cfg.roundness,
-                cfg.circle_detection && arc.chain.closed,
-                cfg.curve_error_tol,
-            )
-        })
+        .map(|arc| fit_boundary_chain(&arc.chain, cfg))
         .collect();
 
     if fitted.is_empty() {
@@ -454,6 +439,19 @@ fn build_centerline_layers(
 }
 
 
+/// Fit curves directly from a closed raw boundary chain when circular/elliptical,
+/// falling back to corridor smoothing and cubic curve fitting otherwise.
+fn fit_boundary_chain(chain: &crate::topology::BoundaryChain, cfg: &VectorizeConfig) -> FittedChain {
+    let allow_circle = cfg.circle_detection && chain.closed;
+    if allow_circle && cfg.roundness > 0 {
+        if let Some(prim) = detect_primitive_from_raw(&chain.points, cfg.roundness) {
+            return prim;
+        }
+    }
+    let smoothed = smooth_boundary_chain(chain);
+    fit_polygon_curves(&smoothed, cfg.roundness, allow_circle, cfg.curve_error_tol)
+}
+
 pub(crate) fn trace_mask_region_to_paths(
     mask: &[bool],
     w: u32,
@@ -467,13 +465,7 @@ pub(crate) fn trace_mask_region_to_paths(
     let fitted_loops: Vec<FittedChain> = raw_loops
         .par_iter()
         .map(|loop_chain| {
-            let smoothed = smooth_boundary_chain(loop_chain);
-            let mut chain = fit_polygon_curves(
-                &smoothed,
-                cfg.roundness,
-                cfg.circle_detection,
-                cfg.curve_error_tol,
-            );
+            let mut chain = fit_boundary_chain(loop_chain, cfg);
             if dx_px != 0.0 || dy_px != 0.0 {
                 chain.start.x += dx_px;
                 chain.start.y += dy_px;

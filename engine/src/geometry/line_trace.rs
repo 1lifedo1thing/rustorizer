@@ -62,13 +62,13 @@ pub(crate) fn collapse_short_corner_chamfers(pts: &[Point2], err_tol: f64) -> Ve
             }
             let l1 = p_a.dist(p_prev);
             let l2 = p_next.dist(p_b);
-            if l1 < 6.5 || l2 < 6.5 {
+            if l1 < 20.0 || l2 < 20.0 {
                 continue;
             }
             let d1 = ((p_a.x - p_prev.x) / l1, (p_a.y - p_prev.y) / l1);
             let d2 = ((p_next.x - p_b.x) / l2, (p_next.y - p_b.y) / l2);
             let cos_a = d1.0 * d2.0 + d1.1 * d2.1;
-            if cos_a > 0.78 {
+            if cos_a > 0.65 {
                 continue;
             }
             let denom = d1.0 * d2.1 - d1.1 * d2.0;
@@ -190,7 +190,10 @@ pub(crate) fn collapse_collinear_straight_runs(pts: &[Point2], err_tol: f64, clo
                 if max_dev > tol * 3.0 + 2.5 {
                     break;
                 }
-                if chord >= min_chord && max_dev <= tol {
+                if chord >= min_chord
+                    && max_dev <= tol
+                    && !(chord < 55.0 && is_monotonic_arc_bow(&ordered[i..=j], a, b))
+                {
                     best_j = Some(j);
                 }
             }
@@ -234,9 +237,9 @@ pub(crate) fn collapse_blunted_straight_corners(pts: &[Point2], err_tol: f64) ->
                 let l1 = p_a.dist(p_prev);
                 let l2 = p_next.dist(p_b);
                 let (min_leg, max_gap, max_inter) = if gap_edges <= 2 {
-                    (45.0, 4.8, 2.4 + err_tol * 1.5)
+                    (45.0, 4.2, 2.2 + err_tol * 1.3)
                 } else {
-                    (75.0, 7.5, 4.0)
+                    (75.0, 7.0, 3.6)
                 };
                 if l1 < min_leg || l2 < min_leg {
                     continue;
@@ -253,7 +256,7 @@ pub(crate) fn collapse_blunted_straight_corners(pts: &[Point2], err_tol: f64) ->
                 let d1 = ((p_a.x - p_prev.x) / l1, (p_a.y - p_prev.y) / l1);
                 let d2 = ((p_next.x - p_b.x) / l2, (p_next.y - p_b.y) / l2);
                 let cos_a = d1.0 * d2.0 + d1.1 * d2.1;
-                if cos_a > 0.78 {
+                if cos_a > 0.55 {
                     continue;
                 }
                 let denom = d1.0 * d2.1 - d1.1 * d2.0;
@@ -1096,14 +1099,20 @@ pub(crate) fn simplify_noisy_straight_runs_tls(pts: &[Point2], err_tol: f64, clo
         return pts.to_vec();
     }
 
-    // Refine corners where two consecutive TLS straight runs meet cleanly.
+    // Refine corners where two genuinely long TLS straight runs meet cleanly.
     let rc = out_runs.len();
     if closed && rc >= 3 {
         for k in 0..rc {
             let prev = (k + rc - 1) % rc;
+            let next = (k + 1) % rc;
+            let len_prev = out_runs[prev].pt.dist(out_runs[k].pt);
+            let len_next = out_runs[k].pt.dist(out_runs[next].pt);
+            if len_prev < 18.0 || len_next < 18.0 {
+                continue;
+            }
             if let (Some(d1), Some(d2)) = (out_runs[prev].dir, out_runs[k].dir) {
                 let cos_a = d1.0 * d2.0 + d1.1 * d2.1;
-                if cos_a <= 0.85 {
+                if cos_a <= 0.75 {
                     let denom = d1.0 * d2.1 - d1.1 * d2.0;
                     if denom.abs() > 1e-4 {
                         let o1 = out_runs[prev].origin;
