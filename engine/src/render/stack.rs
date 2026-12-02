@@ -91,20 +91,20 @@ pub(crate) fn assemble_vector_document_scored(
 
     deduplicate_layer_paths(&mut layers);
 
-    let (gradients, path_fills, mesh_layers) = if can_fit_grad {
+    let (gradients, radial_gradients, path_fills, mesh_layers) = if can_fit_grad {
         if let Some(p) = pre {
-            let (grads, pfills) = fit_layer_gradients(p, &clean_grid, regions, &layers, &grad_q);
+            let (grads, rgrads, pfills) = fit_layer_gradients(p, &clean_grid, regions, &layers, &grad_q);
             let meshes = if let Some(ref orig_sub) = sub_grid {
-                build_mesh_gradient_layers(p, &clean_grid, orig_sub, &layers, &grads, cfg)
+                build_mesh_gradient_layers(p, &clean_grid, orig_sub, &layers, &grads, &rgrads, cfg)
             } else {
                 HashMap::new()
             };
-            (grads, pfills, meshes)
+            (grads, rgrads, pfills, meshes)
         } else {
-            (HashMap::new(), HashMap::new(), HashMap::new())
+            (HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new())
         }
     } else {
-        (HashMap::new(), HashMap::new(), HashMap::new())
+        (HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new())
     };
 
     let pbn_labels = if let Some(pbn_cfg) = cfg.paint_by_numbers {
@@ -125,6 +125,7 @@ pub(crate) fn assemble_vector_document_scored(
         debug_xray: cfg.debug_xray,
         emit_circle_primitives: cfg.emit_circle_primitives,
         gradients,
+        radial_gradients,
         path_fills,
         layer_opacities: HashMap::new(),
         mesh_layers,
@@ -133,7 +134,7 @@ pub(crate) fn assemble_vector_document_scored(
     };
 
     let recon_mse = if let Some(p) = pre {
-        score_assembled_fit(p, &clean_grid, &grad_q, &opts.gradients, |id| {
+        score_assembled_fit(p, &clean_grid, &grad_q, &opts.gradients, &opts.radial_gradients, |id| {
             opts.mesh_layers.contains_key(id)
         })
     } else {
@@ -403,7 +404,37 @@ fn build_centerline_layers(
     h: u32,
     cfg: &VectorizeConfig,
 ) -> Vec<VectorLayer> {
-    (0..q.groups.len())
+    let wi = w as usize;
+    let hi = h as usize;
+    let total_px = (wi * hi).max(1);
+    let enabled_groups = q.groups.iter().filter(|g| g.enabled).count();
+
+    let is_canvas_background = |mask: &[bool]| -> bool {
+        if enabled_groups < 2 || wi < 3 || hi < 3 {
+            return false;
+        }
+        let count = mask.iter().filter(|&&b| b).count();
+        if (count as f64 / total_px as f64) < 0.45 {
+            return false;
+        }
+        let mut sides = 0u8;
+        if (0..wi).any(|x| mask[x]) {
+            sides += 1;
+        }
+        if (0..wi).any(|x| mask[(hi - 1) * wi + x]) {
+            sides += 1;
+        }
+        if (0..hi).any(|y| mask[y * wi]) {
+            sides += 1;
+        }
+        if (0..hi).any(|y| mask[y * wi + (wi - 1)]) {
+            sides += 1;
+        }
+        sides >= 3
+    };
+
+    let mut bg_layers = Vec::new();
+    let mut fg_layers: Vec<VectorLayer> = (0..q.groups.len())
         .into_par_iter()
         .filter_map(|gi| {
             let group = &q.groups[gi];
@@ -412,6 +443,9 @@ fn build_centerline_layers(
             }
             let mask: Vec<bool> = clean_grid.iter().map(|&g| g == Some(gi)).collect();
             if !mask.iter().any(|&b| b) {
+                return None;
+            }
+            if is_canvas_background(&mask) {
                 return None;
             }
             let (chains, width_10x) = trace_centerline_mask(&mask, w, h, cfg);
@@ -435,7 +469,30 @@ fn build_centerline_layers(
                 }],
             })
         })
-        .collect()
+        .collect();
+
+    for (gi, group) in q.groups.iter().enumerate() {
+        if !group.enabled {
+            continue;
+        }
+        let mask: Vec<bool> = clean_grid.iter().map(|&g| g == Some(gi)).collect();
+        if is_canvas_background(&mask) {
+            let paths = trace_mask_to_paths(&mask, w, h, cfg, gi);
+            if !paths.is_empty() {
+                bg_layers.push(VectorLayer {
+                    id: format!("l{gi}"),
+                    fill: Some(group.fill),
+                    stroke: None,
+                    stroke_width_10x: None,
+                    fill_rule: "evenodd".to_string(),
+                    paths,
+                });
+            }
+        }
+    }
+
+    bg_layers.extend(fg_layers.drain(..));
+    bg_layers
 }
 
 

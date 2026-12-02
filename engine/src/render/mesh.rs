@@ -5,11 +5,11 @@ use crate::config::VectorizeConfig;
 use crate::preprocess::PreprocessedImage;
 use crate::smooth::Point2;
 use crate::svg::{
-    LinearGradientDef, MeshBlobGroup, MeshGradientLayer, VectorLayer, VectorPath,
+    LinearGradientDef, MeshBlobGroup, MeshGradientLayer, RadialGradientDef, VectorLayer, VectorPath,
 };
 
 use super::extras::{parse_path_subpolygons_img, path_bbox_img, point_in_polygon};
-use super::gradient::{eval_linear_grad_rgb, fit_pts_gradient};
+use super::gradient::{eval_linear_grad_rgb, eval_radial_grad_rgb, fit_pts_gradient};
 use super::stack::{trace_mask_region_to_paths, trace_mask_to_paths};
 
 pub(crate) fn build_mesh_gradient_layers(
@@ -18,6 +18,7 @@ pub(crate) fn build_mesh_gradient_layers(
     sub_grid: &[Option<usize>],
     layers: &[VectorLayer],
     grads: &HashMap<String, LinearGradientDef>,
+    radial_grads: &HashMap<String, RadialGradientDef>,
     cfg: &VectorizeConfig,
 ) -> HashMap<String, MeshGradientLayer> {
     let wi = pre.width as usize;
@@ -174,46 +175,65 @@ pub(crate) fn build_mesh_gradient_layers(
             pts.iter().map(|p| p.4).sum::<f64>() / n,
         );
 
-        let base_grad = grads
-            .get(&unit_id)
-            .cloned()
-            .or_else(|| fit_pts_gradient(&format!("base_grad_{unit_id}"), &pts));
-        let mut lin_rmse_val = f64::MAX;
-        if let Some(ref bg) = base_grad {
+        let mut base_grad = grads.get(&unit_id).cloned();
+        let base_radial = radial_grads.get(&unit_id).cloned();
+        if base_grad.is_none() {
+            base_grad = fit_pts_gradient(&format!("base_grad_{unit_id}"), &pts);
+        }
+
+        let eval_unit_rmse = |eval_fn: &dyn Fn(f64, f64) -> (f64, f64, f64)| -> f64 {
             let step = (var_pts.len() / 4096).max(1);
             let (mut sse_grad, mut scnt) = (0.0f64, 0usize);
             for &(x, y, r, g, b) in var_pts.iter().step_by(step) {
-                let (gr, gg, gb) = eval_linear_grad_rgb(bg, x, y);
+                let (gr, gg, gb) = eval_fn(x, y);
                 sse_grad += (r - gr).powi(2) + (g - gg).powi(2) + (b - gb).powi(2);
                 scnt += 1;
             }
-            lin_rmse_val = (sse_grad / (3.0 * scnt.max(1) as f64)).sqrt();
-            if lin_rmse_val <= 7.8 {
-                continue;
-            }
+            (sse_grad / (3.0 * scnt.max(1) as f64)).sqrt()
+        };
+
+        let lin_rmse_val = base_grad
+            .as_ref()
+            .map_or(f64::MAX, |bg| eval_unit_rmse(&|x, y| eval_linear_grad_rgb(bg, x, y)));
+        let rad_rmse_val = base_radial
+            .as_ref()
+            .map_or(f64::MAX, |rg| eval_unit_rmse(&|x, y| eval_radial_grad_rgb(rg, x, y)));
+        let best_grad_rmse = lin_rmse_val.min(rad_rmse_val);
+        if best_grad_rmse <= 5.8 {
+            continue;
         }
+        let (base_grad, base_radial) = if rad_rmse_val < lin_rmse_val {
+            (None, base_radial)
+        } else {
+            (base_grad, None)
+        };
 
         let surf_w = (maxx - minx + 1) as f64;
         let surf_h = (maxy - miny + 1) as f64;
         let res_scale = (surf_w.max(surf_h) / 140.0).clamp(1.0, 3.5);
-        let smooth_surface = lin_rmse_val <= 14.0;
+        let smooth_surface = best_grad_rmse <= 14.0;
 
-        let _ = sub_grid;
-        let spatial_scale = 340.0 / surf_w.max(surf_h).max(16.0);
+        // Balance color fidelity with spatial localization so 2D glows stay accurate (<5.5 RMSE)
+        // while aligning boundaries to tonal contours and keeping blob counts bounded.
+        let spatial_scale = if smooth_surface {
+            180.0 / surf_w.max(surf_h).max(16.0)
+        } else {
+            300.0 / surf_w.max(surf_h).max(16.0)
+        };
         let k = if smooth_surface {
-            ((pts.len() / (240.0 * res_scale * res_scale) as usize).clamp(10, 18))
+            ((pts.len() / (280.0 * res_scale * res_scale) as usize).clamp(8, 16))
                 .min(pts.len())
                 .max(2)
         } else {
-            ((pts.len() / (160.0 * res_scale * res_scale) as usize).clamp(18, 42))
+            ((pts.len() / (165.0 * res_scale * res_scale) as usize).clamp(16, 36))
                 .min(pts.len())
                 .max(2)
         };
         let cell_diam = (pts.len() as f64 / k as f64).sqrt();
         let broad_std = if smooth_surface {
-            (cell_diam * 0.42).clamp(2.8 * res_scale, 26.0)
+            (cell_diam * 0.20).clamp(1.8 * res_scale, 7.5)
         } else {
-            (cell_diam * 0.25).clamp(2.4, 8.5)
+            (cell_diam * 0.26).clamp(2.4, 9.0)
         };
         let pad = (broad_std * 1.6).ceil().clamp(6.0, 24.0) as usize;
         let x0 = minx.saturating_sub(pad);
@@ -226,14 +246,6 @@ pub(crate) fn build_mesh_gradient_layers(
         let sample_step = (pts.len() / 3500).max(1);
         let sample_pts: Vec<(f64, f64, f64, f64, f64)> =
             pts.iter().step_by(sample_step).copied().collect();
-        let mut centers: Vec<[f64; 5]> = Vec::with_capacity(k);
-        centers.push([
-            sample_pts[0].0 * spatial_scale,
-            sample_pts[0].1 * spatial_scale,
-            sample_pts[0].2,
-            sample_pts[0].3,
-            sample_pts[0].4,
-        ]);
         let feat_dist_sq = |p: &(f64, f64, f64, f64, f64), c: &[f64; 5]| -> f64 {
             let dx = p.0 * spatial_scale - c[0];
             let dy = p.1 * spatial_scale - c[1];
@@ -242,6 +254,55 @@ pub(crate) fn build_mesh_gradient_layers(
             let db = p.4 - c[4];
             dx * dx + dy * dy + dr * dr + dg * dg + db * db
         };
+
+        // Seed from unmerged tonal sub-bands when present so clusters respect real contours.
+        let mut sub_accum: HashMap<usize, ([f64; 5], usize)> = HashMap::new();
+        for (pi, &idx) in pix_indices.iter().enumerate() {
+            if let Some(sg) = sub_grid[idx] {
+                let p = pts[pi];
+                let e = sub_accum.entry(sg).or_insert(([0.0; 5], 0));
+                e.0[0] += p.0 * spatial_scale;
+                e.0[1] += p.1 * spatial_scale;
+                e.0[2] += p.2;
+                e.0[3] += p.3;
+                e.0[4] += p.4;
+                e.1 += 1;
+            }
+        }
+        let mut sub_seeds: Vec<([f64; 5], usize)> = sub_accum
+            .into_values()
+            .filter(|(_, cnt)| *cnt >= 12)
+            .map(|(s, cnt)| {
+                let c = cnt as f64;
+                ([s[0] / c, s[1] / c, s[2] / c, s[3] / c, s[4] / c], cnt)
+            })
+            .collect();
+        sub_seeds.sort_by(|a, b| b.1.cmp(&a.1));
+
+        let mut centers: Vec<[f64; 5]> = Vec::with_capacity(k);
+        for (seed, _) in sub_seeds {
+            if centers.len() >= k {
+                break;
+            }
+            let too_close = centers.iter().any(|c| {
+                let dr = seed[2] - c[2];
+                let dg = seed[3] - c[3];
+                let db = seed[4] - c[4];
+                dr * dr + dg * dg + db * db < 160.0
+            });
+            if !too_close {
+                centers.push(seed);
+            }
+        }
+        if centers.is_empty() {
+            centers.push([
+                sample_pts[0].0 * spatial_scale,
+                sample_pts[0].1 * spatial_scale,
+                sample_pts[0].2,
+                sample_pts[0].3,
+                sample_pts[0].4,
+            ]);
+        }
         while centers.len() < k {
             let mut best_i = 0usize;
             let mut best_d = -1.0f64;
@@ -259,7 +320,7 @@ pub(crate) fn build_mesh_gradient_layers(
             centers.push([p.0 * spatial_scale, p.1 * spatial_scale, p.2, p.3, p.4]);
         }
         for _ in 0..8 {
-            let mut sums = vec![([0.0f64; 5], 0usize); k];
+            let mut sums = vec![([0.0f64; 5], 0usize); centers.len()];
             for p in &sample_pts {
                 let mut best = 0;
                 let mut bd = f64::MAX;
@@ -284,6 +345,44 @@ pub(crate) fn build_mesh_gradient_layers(
                 }
             }
         }
+
+        // Prune empty/tiny clusters and merge nearly indistinguishable adjacent colors.
+        let mut counts = vec![0usize; centers.len()];
+        for p in &sample_pts {
+            let mut best = 0;
+            let mut bd = f64::MAX;
+            for (ci, c) in centers.iter().enumerate() {
+                let d = feat_dist_sq(p, c);
+                if d < bd {
+                    bd = d;
+                    best = ci;
+                }
+            }
+            counts[best] += 1;
+        }
+        let min_keep_cnt = (sample_pts.len() / 120).max(2);
+        let mut merged_centers: Vec<[f64; 5]> = Vec::new();
+        let mut order_idx: Vec<usize> = (0..centers.len()).collect();
+        order_idx.sort_by(|&a, &b| counts[b].cmp(&counts[a]));
+        for ci in order_idx {
+            if counts[ci] < min_keep_cnt && !merged_centers.is_empty() {
+                continue;
+            }
+            let c = centers[ci];
+            let near_same = merged_centers.iter().any(|mc| {
+                let dr = c[2] - mc[2];
+                let dg = c[3] - mc[3];
+                let db = c[4] - mc[4];
+                let dx = c[0] - mc[0];
+                let dy = c[1] - mc[1];
+                (dr * dr + dg * dg + db * db) < 90.0 && (dx * dx + dy * dy) < 160.0
+            });
+            if !near_same || merged_centers.len() < 4 {
+                merged_centers.push(c);
+            }
+        }
+        let centers = merged_centers;
+
         let mut local_labels = vec![None::<usize>; sw * sh];
         for (pi, &idx) in pix_indices.iter().enumerate() {
             let p = &pts[pi];
@@ -300,7 +399,7 @@ pub(crate) fn build_mesh_gradient_layers(
             let y = idx / wi - y0;
             local_labels[y * sw + x] = Some(best);
         }
-        let mut cluster_colors: Vec<Rgb8> = Vec::with_capacity(k);
+        let mut cluster_colors: Vec<Rgb8> = Vec::with_capacity(centers.len());
         for c in &centers {
             cluster_colors.push(Rgb8::new(
                 c[2].round().clamp(0.0, 255.0) as u8,
@@ -349,12 +448,7 @@ pub(crate) fn build_mesh_gradient_layers(
         blob_cfg.circle_detection = false;
 
         let mut broad_blobs = Vec::new();
-        let dil_r = if smooth_surface {
-            (2.0 * res_scale).round() as isize
-        } else {
-            1isize
-        }
-        .min(3);
+        let dil_r = 1isize;
         let edge_pad = (broad_std * 2.2).ceil().clamp(4.0, 24.0) as isize;
         let mut cluster_pts: Vec<Vec<(isize, isize)>> = vec![Vec::new(); cluster_colors.len()];
         for ly in 0..sh {
@@ -619,6 +713,7 @@ pub(crate) fn build_mesh_gradient_layers(
                     mb.round().clamp(0.0, 255.0) as u8,
                 )),
                 base_grad,
+                base_radial,
                 broad_std_10x: broad_std * 10.0,
                 detail_std_10x: 5.0 * res_scale,
                 broad_blobs,

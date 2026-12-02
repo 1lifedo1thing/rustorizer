@@ -283,12 +283,18 @@ fn fit_closed_loop_potrace(
         }
         let obtuse_poly_corner =
             l1.min(l2) >= 26.0 && cos_turn < 0.88 && !arc_like && (cos_turn < 0.50 || scale_corner);
+        let thin_bar_corner = cos_turn.abs() <= 0.15
+            && l1 >= 1.0
+            && l2 >= 1.0
+            && l1.max(l2) >= 6.0
+            && ((l1 <= 2.5 && prev_turn * cur_turn > 0.0 && prev_turn.abs() >= 1.2)
+                || (l2 <= 2.5 && next_turn * cur_turn > 0.0 && next_turn.abs() >= 1.2));
         let alpha_corner = alpha >= alpha_max
             && !short_smooth_fillet
             && !arc_like
             && (l1.min(l2) <= 4.5 || cos_turn < 0.25 || scale_corner);
 
-        if long_sharp || obtuse_poly_corner || scale_corner || alpha_corner {
+        if long_sharp || obtuse_poly_corner || scale_corner || alpha_corner || thin_bar_corner {
             any_corner = true;
             corner_flags[i] = true;
             pieces.push(Piece {

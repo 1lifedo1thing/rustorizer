@@ -4,7 +4,7 @@ use crate::color::{ciede2000, rgb_to_lab, Rgb8};
 use crate::preprocess::PreprocessedImage;
 use crate::quantize::QuantizedImage;
 use crate::smooth::Point2;
-use crate::svg::{LinearGradientDef, VectorLayer};
+use crate::svg::{LinearGradientDef, RadialGradientDef, VectorLayer};
 use crate::topology::RegionMap;
 
 use super::extras::{parse_path_subpolygons_img, path_bbox_img, point_in_polygon};
@@ -15,7 +15,11 @@ pub(crate) fn fit_layer_gradients(
     _regions: &RegionMap,
     layers: &[VectorLayer],
     _q: &QuantizedImage,
-) -> (HashMap<String, LinearGradientDef>, HashMap<String, Rgb8>) {
+) -> (
+    HashMap<String, LinearGradientDef>,
+    HashMap<String, RadialGradientDef>,
+    HashMap<String, Rgb8>,
+) {
     let wi = pre.width as usize;
     let mut group_pixels: Vec<Vec<(f64, f64, f64, f64, f64)>> = Vec::new();
 
@@ -42,7 +46,36 @@ pub(crate) fn fit_layer_gradients(
     }
 
     let mut out = HashMap::new();
+    let mut radial_out = HashMap::new();
     let mut path_fills = HashMap::new();
+
+    let mut fit_best_into = |unit_id: &str, u_pts: &[(f64, f64, f64, f64, f64)]| -> bool {
+        let grad_id = format!("grad_{unit_id}");
+        let lin = fit_pts_gradient(&grad_id, u_pts);
+        let rad = fit_pts_radial_gradient(&grad_id, u_pts);
+        match (lin, rad) {
+            (Some(lg), Some(rg)) => {
+                let l_sse = sampled_linear_sse(&lg, u_pts);
+                let r_sse = sampled_radial_sse(&rg, u_pts);
+                if r_sse < l_sse * 0.88 {
+                    radial_out.insert(unit_id.to_string(), rg);
+                } else {
+                    out.insert(unit_id.to_string(), lg);
+                }
+                true
+            }
+            (Some(lg), None) => {
+                out.insert(unit_id.to_string(), lg);
+                true
+            }
+            (None, Some(rg)) => {
+                radial_out.insert(unit_id.to_string(), rg);
+                true
+            }
+            (None, None) => false,
+        }
+    };
+
     for layer in layers {
         let Some(gi) = layer.id.strip_prefix('l').and_then(|s| s.parse::<usize>().ok()) else {
             continue;
@@ -52,9 +85,7 @@ pub(crate) fn fit_layer_gradients(
         }
         let pts = &group_pixels[gi];
         if layer.paths.len() <= 1 {
-            if let Some(g) = fit_pts_gradient(&format!("grad_{}", layer.id), pts) {
-                out.insert(layer.id.clone(), g);
-            }
+            fit_best_into(&layer.id, pts);
             continue;
         }
 
@@ -102,9 +133,7 @@ pub(crate) fn fit_layer_gradients(
             }
         }
         for (pid, ppts) in by_path {
-            if let Some(g) = fit_pts_gradient(&format!("grad_{pid}"), &ppts) {
-                out.insert(pid.to_string(), g);
-            } else if !ppts.is_empty() {
+            if !fit_best_into(pid, &ppts) && !ppts.is_empty() {
                 let n = ppts.len() as f64;
                 let col = Rgb8::new(
                     (ppts.iter().map(|p| p.2).sum::<f64>() / n).round().clamp(0.0, 255.0) as u8,
@@ -117,7 +146,7 @@ pub(crate) fn fit_layer_gradients(
             }
         }
     }
-    (out, path_fills)
+    (out, radial_out, path_fills)
 }
 
 pub(crate) fn fit_pts_gradient(grad_id: &str, pts: &[(f64, f64, f64, f64, f64)]) -> Option<LinearGradientDef> {
@@ -182,7 +211,7 @@ pub(crate) fn fit_pts_gradient(grad_id: &str, pts: &[(f64, f64, f64, f64, f64)])
         let eb = (mb + ab * dx + bb * dy) - b;
         sse_grad += er * er + eg * eg + eb * eb;
     }
-    if sse_grad >= 0.88 * sse_flat {
+    if sse_grad >= 0.72 * sse_flat {
         return None;
     }
 
@@ -229,47 +258,20 @@ pub(crate) fn fit_pts_gradient(grad_id: &str, pts: &[(f64, f64, f64, f64, f64)])
         return None;
     }
 
-    const BINS: usize = 5;
-    let mut sr = [0.0f64; BINS];
-    let mut sg = [0.0f64; BINS];
-    let mut sb = [0.0f64; BINS];
-    let mut sc = [0u32; BINS];
-    let centers = [0.0f64, 0.25, 0.50, 0.75, 1.00];
-    let half_win = 0.085f64;
-    for &(x, y, r, g, b) in pts {
-        let u = ((x - mx) * ux + (y - my) * uy - t_min) / span;
-        for (bi, &c_u) in centers.iter().enumerate() {
-            if (u - c_u).abs() <= half_win {
-                sr[bi] += r;
-                sg[bi] += g;
-                sb[bi] += b;
-                sc[bi] += 1;
-            }
-        }
-    }
-
-    let mut stops = Vec::with_capacity(BINS);
-    let pcts = [0u8, 25, 50, 75, 100];
-    for bi in 0..BINS {
-        let t_stop = t_min + (bi as f64 / (BINS - 1) as f64) * span;
-        let col = if sc[bi] > 0 {
-            let c = sc[bi] as f64;
-            Rgb8::new(
-                (sr[bi] / c).round().clamp(0.0, 255.0) as u8,
-                (sg[bi] / c).round().clamp(0.0, 255.0) as u8,
-                (sb[bi] / c).round().clamp(0.0, 255.0) as u8,
-            )
-        } else {
-            let dx = t_stop * ux;
-            let dy = t_stop * uy;
-            Rgb8::new(
-                (mr + ar * dx + br * dy).round().clamp(0.0, 255.0) as u8,
-                (mg + ag * dx + bg * dy).round().clamp(0.0, 255.0) as u8,
-                (mb + ab * dx + bb * dy).round().clamp(0.0, 255.0) as u8,
-            )
-        };
-        stops.push((pcts[bi], col));
-    }
+    let samples: Vec<(f64, f64, f64, f64)> = pts
+        .iter()
+        .map(|&(x, y, r, g, b)| (((x - mx) * ux + (y - my) * uy - t_min) / span, r, g, b))
+        .collect();
+    let stops = fit_stops_from_samples(&samples, |c_u| {
+        let t_stop = t_min + c_u * span;
+        let dx = t_stop * ux;
+        let dy = t_stop * uy;
+        Rgb8::new(
+            (mr + ar * dx + br * dy).round().clamp(0.0, 255.0) as u8,
+            (mg + ag * dx + bg * dy).round().clamp(0.0, 255.0) as u8,
+            (mb + ab * dx + bb * dy).round().clamp(0.0, 255.0) as u8,
+        )
+    });
 
     let c_start = stops.first().unwrap().1;
     let c_end = stops.last().unwrap().1;
@@ -285,6 +287,330 @@ pub(crate) fn fit_pts_gradient(grad_id: &str, pts: &[(f64, f64, f64, f64, f64)])
         y2_10x: (my + t_max * uy) * 10.0,
         stops,
     })
+}
+
+/// Fit 5 gradient stops from normalized `[0.0, 1.0]` coordinate samples.
+/// Endpoints (`0%` and `100%`) use local 1D OLS extrapolation evaluated at `0.0` / `1.0`
+/// so one-sided boundary windows never compress end-stop colors.
+fn fit_stops_from_samples(
+    samples: &[(f64, f64, f64, f64)],
+    mut fallback_fn: impl FnMut(f64) -> Rgb8,
+) -> Vec<(u8, Rgb8)> {
+    let centers = [0.0f64, 0.25, 0.50, 0.75, 1.00];
+    let pcts = [0u8, 25, 50, 75, 100];
+    let mut stops = Vec::with_capacity(5);
+
+    for (bi, &c_u) in centers.iter().enumerate() {
+        if bi == 0 || bi == 4 {
+            let end_win = 0.14f64;
+            let (mut su, mut sr, mut sg, mut sb, mut cnt) = (0.0, 0.0, 0.0, 0.0, 0usize);
+            for &(u, r, g, b) in samples {
+                let in_win = if bi == 0 { u <= end_win } else { u >= 1.0 - end_win };
+                if in_win {
+                    su += u;
+                    sr += r;
+                    sg += g;
+                    sb += b;
+                    cnt += 1;
+                }
+            }
+            let col = if cnt >= 3 {
+                let cf = cnt as f64;
+                let (mu, mr, mg, mb) = (su / cf, sr / cf, sg / cf, sb / cf);
+                let (mut suu, mut sur, mut sug, mut sub) = (0.0, 0.0, 0.0, 0.0);
+                for &(u, r, g, b) in samples {
+                    let in_win = if bi == 0 { u <= end_win } else { u >= 1.0 - end_win };
+                    if in_win {
+                        let du = u - mu;
+                        suu += du * du;
+                        sur += du * (r - mr);
+                        sug += du * (g - mg);
+                        sub += du * (b - mb);
+                    }
+                }
+                if suu > 1e-6 {
+                    let du_target = c_u - mu;
+                    Rgb8::new(
+                        (mr + (sur / suu) * du_target).round().clamp(0.0, 255.0) as u8,
+                        (mg + (sug / suu) * du_target).round().clamp(0.0, 255.0) as u8,
+                        (mb + (sub / suu) * du_target).round().clamp(0.0, 255.0) as u8,
+                    )
+                } else {
+                    Rgb8::new(
+                        mr.round().clamp(0.0, 255.0) as u8,
+                        mg.round().clamp(0.0, 255.0) as u8,
+                        mb.round().clamp(0.0, 255.0) as u8,
+                    )
+                }
+            } else {
+                fallback_fn(c_u)
+            };
+            stops.push((pcts[bi], col));
+            continue;
+        }
+
+        let half_win = 0.085f64;
+        let (mut sr, mut sg, mut sb, mut cnt) = (0.0, 0.0, 0.0, 0u32);
+        for &(u, r, g, b) in samples {
+            if (u - c_u).abs() <= half_win {
+                sr += r;
+                sg += g;
+                sb += b;
+                cnt += 1;
+            }
+        }
+        let col = if cnt > 0 {
+            let c = cnt as f64;
+            Rgb8::new(
+                (sr / c).round().clamp(0.0, 255.0) as u8,
+                (sg / c).round().clamp(0.0, 255.0) as u8,
+                (sb / c).round().clamp(0.0, 255.0) as u8,
+            )
+        } else {
+            fallback_fn(c_u)
+        };
+        stops.push((pcts[bi], col));
+    }
+    stops
+}
+
+/// Fit an off-center circular `<radialGradient>` by optimizing center `(cx, cy)` and 5 radial stops.
+pub(crate) fn fit_pts_radial_gradient(
+    grad_id: &str,
+    pts: &[(f64, f64, f64, f64, f64)],
+) -> Option<RadialGradientDef> {
+    if pts.len() < 48 {
+        return None;
+    }
+    let step = (pts.len() / 2000).max(1);
+    let sample: Vec<(f64, f64, f64, f64, f64)> = pts.iter().step_by(step).copied().collect();
+    let sn = sample.len() as f64;
+    let (mut mx, mut my, mut mr, mut mg, mut mb) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for &(x, y, r, g, b) in &sample {
+        mx += x;
+        my += y;
+        mr += r;
+        mg += g;
+        mb += b;
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    }
+    mx /= sn;
+    my /= sn;
+    mr /= sn;
+    mg /= sn;
+    mb /= sn;
+
+    let mut sse_flat = 0.0f64;
+    let mut ranked_hi: Vec<(f64, f64, f64)> = Vec::with_capacity(sample.len());
+    let mut ranked_dist: Vec<(f64, f64, f64)> = Vec::with_capacity(sample.len());
+    for &(x, y, r, g, b) in &sample {
+        let dr = r - mr;
+        let dg = g - mg;
+        let db = b - mb;
+        let d2 = dr * dr + dg * dg + db * db;
+        sse_flat += d2;
+        let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        ranked_hi.push((luma, x, y));
+        ranked_dist.push((d2, x, y));
+    }
+    if sse_flat / sn < 45.0 {
+        return None;
+    }
+
+    ranked_hi.sort_by(|a, b| a.0.total_cmp(&b.0));
+    ranked_dist.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let k10 = (sample.len() / 10).max(1);
+    let mean_xy = |slice: &[(f64, f64, f64)]| -> (f64, f64) {
+        let c = slice.len() as f64;
+        (
+            slice.iter().map(|v| v.1).sum::<f64>() / c,
+            slice.iter().map(|v| v.2).sum::<f64>() / c,
+        )
+    };
+    let cands = [
+        (0.5 * (x0 + x1), 0.5 * (y0 + y1)),
+        (mx, my),
+        mean_xy(&ranked_hi[ranked_hi.len() - k10..]),
+        mean_xy(&ranked_hi[..k10]),
+        mean_xy(&ranked_dist[..k10]),
+    ];
+
+    let eval_center_sse = |cx: f64, cy: f64| -> (f64, f64) {
+        let mut r_max = 0.0f64;
+        for &(x, y, _, _, _) in &sample {
+            r_max = r_max.max((x - cx).hypot(y - cy));
+        }
+        if r_max < 2.0 {
+            return (f64::MAX, 2.0);
+        }
+        // Fit linear + quadratic radial profile rgb(u) = c0 + c1*u + c2*u^2 cleanly via 3x3 normal eqns.
+        let mut s_u = [0.0f64; 5];
+        let mut s_ur = [0.0f64; 3];
+        let mut s_ug = [0.0f64; 3];
+        let mut s_ub = [0.0f64; 3];
+        for &(x, y, r, g, b) in &sample {
+            let u = (x - cx).hypot(y - cy) / r_max;
+            let u2 = u * u;
+            s_u[0] += 1.0;
+            s_u[1] += u;
+            s_u[2] += u2;
+            s_u[3] += u2 * u;
+            s_u[4] += u2 * u2;
+            s_ur[0] += r;
+            s_ur[1] += u * r;
+            s_ur[2] += u2 * r;
+            s_ug[0] += g;
+            s_ug[1] += u * g;
+            s_ug[2] += u2 * g;
+            s_ub[0] += b;
+            s_ub[1] += u * b;
+            s_ub[2] += u2 * b;
+        }
+        let solve3 = |rhs: [f64; 3]| -> Option<[f64; 3]> {
+            let mut m = [
+                [s_u[0], s_u[1], s_u[2], rhs[0]],
+                [s_u[1], s_u[2], s_u[3], rhs[1]],
+                [s_u[2], s_u[3], s_u[4], rhs[2]],
+            ];
+            for p in 0..3 {
+                let mut piv = p;
+                for row in (p + 1)..3 {
+                    if m[row][p].abs() > m[piv][p].abs() {
+                        piv = row;
+                    }
+                }
+                m.swap(p, piv);
+                if m[p][p].abs() < 1e-9 {
+                    return None;
+                }
+                let inv = 1.0 / m[p][p];
+                for col in p..4 {
+                    m[p][col] *= inv;
+                }
+                for row in 0..3 {
+                    if row != p {
+                        let f = m[row][p];
+                        for col in p..4 {
+                            m[row][col] -= f * m[p][col];
+                        }
+                    }
+                }
+            }
+            Some([m[0][3], m[1][3], m[2][3]])
+        };
+        let (Some(cr), Some(cg), Some(cb)) = (solve3(s_ur), solve3(s_ug), solve3(s_ub)) else {
+            return (f64::MAX, r_max);
+        };
+        let mut sse = 0.0;
+        for &(x, y, r, g, b) in &sample {
+            let u = (x - cx).hypot(y - cy) / r_max;
+            let u2 = u * u;
+            let er = (cr[0] + cr[1] * u + cr[2] * u2) - r;
+            let eg = (cg[0] + cg[1] * u + cg[2] * u2) - g;
+            let eb = (cb[0] + cb[1] * u + cb[2] * u2) - b;
+            sse += er * er + eg * eg + eb * eb;
+        }
+        (sse, r_max)
+    };
+
+    let mut best_cx = mx;
+    let mut best_cy = my;
+    let mut best_sse = f64::MAX;
+    for &(cx, cy) in &cands {
+        let (sse, _) = eval_center_sse(cx, cy);
+        if sse < best_sse {
+            best_sse = sse;
+            best_cx = cx;
+            best_cy = cy;
+        }
+    }
+
+    let box_span = (x1 - x0).max(y1 - y0).max(8.0);
+    for frac in [0.08, 0.025] {
+        let step_xy = box_span * frac;
+        for dy in [-1.0, 0.0, 1.0] {
+            for dx in [-1.0, 0.0, 1.0] {
+                if dx == 0.0 && dy == 0.0 {
+                    continue;
+                }
+                let cx = best_cx + dx * step_xy;
+                let cy = best_cy + dy * step_xy;
+                let (sse, _) = eval_center_sse(cx, cy);
+                if sse < best_sse {
+                    best_sse = sse;
+                    best_cx = cx;
+                    best_cy = cy;
+                }
+            }
+        }
+    }
+
+    if best_sse >= 0.62 * sse_flat {
+        return None;
+    }
+
+    let mut r_max = 0.0f64;
+    for &(x, y, _, _, _) in pts {
+        r_max = r_max.max((x - best_cx).hypot(y - best_cy));
+    }
+    if r_max < 2.0 {
+        return None;
+    }
+
+    let samples: Vec<(f64, f64, f64, f64)> = pts
+        .iter()
+        .map(|&(x, y, r, g, b)| (((x - best_cx).hypot(y - best_cy) / r_max).clamp(0.0, 1.0), r, g, b))
+        .collect();
+    let stops = fit_stops_from_samples(&samples, |_| {
+        Rgb8::new(
+            mr.round().clamp(0.0, 255.0) as u8,
+            mg.round().clamp(0.0, 255.0) as u8,
+            mb.round().clamp(0.0, 255.0) as u8,
+        )
+    });
+    let mut max_de = 0.0f32;
+    for i in 0..stops.len() {
+        for j in (i + 1)..stops.len() {
+            max_de = max_de.max(ciede2000(stops[i].1.to_lab(), stops[j].1.to_lab()));
+        }
+    }
+    if max_de < 6.0 {
+        return None;
+    }
+
+    Some(RadialGradientDef {
+        id: grad_id.to_string(),
+        cx_10x: best_cx * 10.0,
+        cy_10x: best_cy * 10.0,
+        r_10x: r_max * 10.0,
+        stops,
+    })
+}
+
+fn sampled_linear_sse(g: &LinearGradientDef, pts: &[(f64, f64, f64, f64, f64)]) -> f64 {
+    let step = (pts.len() / 2048).max(1);
+    let (mut sse, mut cnt) = (0.0f64, 0usize);
+    for &(x, y, r, g_v, b) in pts.iter().step_by(step) {
+        let (pr, pg, pb) = eval_linear_grad_rgb(g, x, y);
+        sse += (r - pr).powi(2) + (g_v - pg).powi(2) + (b - pb).powi(2);
+        cnt += 1;
+    }
+    sse / cnt.max(1) as f64
+}
+
+fn sampled_radial_sse(g: &RadialGradientDef, pts: &[(f64, f64, f64, f64, f64)]) -> f64 {
+    let step = (pts.len() / 2048).max(1);
+    let (mut sse, mut cnt) = (0.0f64, 0usize);
+    for &(x, y, r, g_v, b) in pts.iter().step_by(step) {
+        let (pr, pg, pb) = eval_radial_grad_rgb(g, x, y);
+        sse += (r - pr).powi(2) + (g_v - pg).powi(2) + (b - pb).powi(2);
+        cnt += 1;
+    }
+    sse / cnt.max(1) as f64
 }
 
 pub(crate) fn merge_smooth_gradient_grid(
@@ -454,6 +780,27 @@ pub(crate) fn merge_smooth_gradient_grid(
     }
 }
 
+fn eval_stops_rgb(stops: &[(u8, Rgb8)], u: f64) -> (f64, f64, f64) {
+    if stops.is_empty() {
+        return (128.0, 128.0, 128.0);
+    }
+    for w in stops.windows(2) {
+        let a = w[0];
+        let b = w[1];
+        if u <= b.0 as f64 {
+            let span = (b.0 - a.0).max(1) as f64;
+            let f = ((u - a.0 as f64) / span).clamp(0.0, 1.0);
+            return (
+                a.1.r as f64 + (b.1.r as f64 - a.1.r as f64) * f,
+                a.1.g as f64 + (b.1.g as f64 - a.1.g as f64) * f,
+                a.1.b as f64 + (b.1.b as f64 - a.1.b as f64) * f,
+            );
+        }
+    }
+    let last = stops.last().unwrap().1;
+    (last.r as f64, last.g as f64, last.b as f64)
+}
+
 pub(crate) fn eval_linear_grad_rgb(g: &LinearGradientDef, x: f64, y: f64) -> (f64, f64, f64) {
     let x1 = g.x1_10x / 10.0;
     let y1 = g.y1_10x / 10.0;
@@ -467,25 +814,15 @@ pub(crate) fn eval_linear_grad_rgb(g: &LinearGradientDef, x: f64, y: f64) -> (f6
     } else {
         (((x - x1) * dx + (y - y1) * dy) / len2).clamp(0.0, 1.0)
     };
-    let u = t * 100.0;
-    if g.stops.is_empty() {
-        return (128.0, 128.0, 128.0);
-    }
-    for w in g.stops.windows(2) {
-        let a = w[0];
-        let b = w[1];
-        if u <= b.0 as f64 {
-            let span = (b.0 - a.0).max(1) as f64;
-            let f = ((u - a.0 as f64) / span).clamp(0.0, 1.0);
-            return (
-                a.1.r as f64 + (b.1.r as f64 - a.1.r as f64) * f,
-                a.1.g as f64 + (b.1.g as f64 - a.1.g as f64) * f,
-                a.1.b as f64 + (b.1.b as f64 - a.1.b as f64) * f,
-            );
-        }
-    }
-    let last = g.stops.last().unwrap().1;
-    (last.r as f64, last.g as f64, last.b as f64)
+    eval_stops_rgb(&g.stops, t * 100.0)
+}
+
+pub(crate) fn eval_radial_grad_rgb(g: &RadialGradientDef, x: f64, y: f64) -> (f64, f64, f64) {
+    let cx = g.cx_10x / 10.0;
+    let cy = g.cy_10x / 10.0;
+    let r = (g.r_10x / 10.0).max(1e-6);
+    let t = ((x - cx).hypot(y - cy) / r).clamp(0.0, 1.0);
+    eval_stops_rgb(&g.stops, t * 100.0)
 }
 
 /// Fast sampled RGB mean-squared reconstruction error against `pre` pixels for tie-breaking
@@ -495,6 +832,7 @@ pub(crate) fn score_assembled_fit(
     clean_grid: &[Option<usize>],
     grad_q: &QuantizedImage,
     gradients: &HashMap<String, LinearGradientDef>,
+    radial_gradients: &HashMap<String, RadialGradientDef>,
     has_mesh_for: impl Fn(&str) -> bool,
 ) -> f64 {
     let wi = pre.width as usize;
@@ -506,6 +844,9 @@ pub(crate) fn score_assembled_fit(
     let step = if n > 160_000 { 3usize } else if n > 40_000 { 2usize } else { 1usize };
     let layer_grads: Vec<Option<&LinearGradientDef>> = (0..grad_q.groups.len())
         .map(|gi| gradients.get(&format!("l{gi}")))
+        .collect();
+    let layer_radials: Vec<Option<&RadialGradientDef>> = (0..grad_q.groups.len())
+        .map(|gi| radial_gradients.get(&format!("l{gi}")))
         .collect();
     let layer_has_mesh: Vec<bool> = (0..grad_q.groups.len())
         .map(|gi| has_mesh_for(&format!("l{gi}")))
@@ -524,11 +865,10 @@ pub(crate) fn score_assembled_fit(
                 continue;
             };
             let off = idx * 4;
-            let (pr, pg, pb) = if layer_has_mesh[gi] {
-                // Mesh layers represent smooth non-linear shading locally via blurred blobs.
-                (pre.rgba[off] as f64, pre.rgba[off + 1] as f64, pre.rgba[off + 2] as f64)
-            } else if let Some(grad) = layer_grads[gi] {
+            let (pr, pg, pb) = if let Some(grad) = layer_grads[gi] {
                 eval_linear_grad_rgb(grad, x as f64 + 0.5, y as f64 + 0.5)
+            } else if let Some(rgrad) = layer_radials[gi] {
+                eval_radial_grad_rgb(rgrad, x as f64 + 0.5, y as f64 + 0.5)
             } else {
                 let c = grad_q.groups[gi].fill;
                 (c.r as f64, c.g as f64, c.b as f64)
@@ -536,7 +876,9 @@ pub(crate) fn score_assembled_fit(
             let dr = pre.rgba[off] as f64 - pr;
             let dg = pre.rgba[off + 1] as f64 - pg;
             let db = pre.rgba[off + 2] as f64 - pb;
-            sse += dr * dr + dg * dg + db * db;
+            let err2 = dr * dr + dg * dg + db * db;
+            // Mesh layers reduce broad shading residual substantially without zeroing error completely.
+            sse += if layer_has_mesh[gi] { err2 * 0.25 } else { err2 };
             cnt += 1;
         }
     }

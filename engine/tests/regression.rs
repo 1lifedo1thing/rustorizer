@@ -175,3 +175,113 @@ fn regression_circle_primitives_keep_exact_radius_without_overlap() {
         );
     }
 }
+
+#[test]
+fn regression_thin_1px_and_2px_lines_render_accurately_across_modes() {
+    use image::{Rgba, RgbaImage};
+    use vector_core::config::DeAntialiasing;
+
+    let (w, h) = (200u32, 160u32);
+    for (label, draw_fn) in [
+        ("h1px", (|x: u32, y: u32| (20..180).contains(&x) && y == 40) as fn(u32, u32) -> bool),
+        ("v1px", (|x: u32, y: u32| x == 50 && (20..140).contains(&y)) as fn(u32, u32) -> bool),
+        ("h2px", (|x: u32, y: u32| (20..180).contains(&x) && (60..62).contains(&y)) as fn(u32, u32) -> bool),
+        ("v2px", (|x: u32, y: u32| (80..82).contains(&x) && (20..140).contains(&y)) as fn(u32, u32) -> bool),
+    ] {
+        let mut img = RgbaImage::from_pixel(w, h, Rgba([255, 255, 255, 255]));
+        for y in 0..h {
+            for x in 0..w {
+                if draw_fn(x, y) {
+                    img.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+                }
+            }
+        }
+        for algo in [
+            Algorithm::Overlap,
+            Algorithm::NoOverlap,
+            Algorithm::Single,
+            Algorithm::Centerline,
+        ] {
+            let cfg = VectorizeConfig {
+                algorithm: algo,
+                deantialiasing: DeAntialiasing::Smart,
+                ..VectorizeConfig::default()
+            };
+            let report = run_staged_and_verify(&img, Some(&img), &cfg);
+            assert!(
+                report.acc_at_24 >= 0.99 && report.rmse <= 8.0,
+                "{label} failed in {algo:?}: rmse={:.2}, acc={:.4}, svg={}",
+                report.rmse,
+                report.acc_at_24,
+                report.res.document.svg
+            );
+        }
+    }
+}
+
+#[test]
+fn regression_gradient_end_stops_uncompressed_and_radial_clean() {
+    use image::{Rgba, RgbaImage};
+    use vector_core::config::{DeAntialiasing, GradientFit, Model};
+
+    let (w, h) = (200u32, 120u32);
+    let mut ramp = RgbaImage::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let v = (255.0 * (x as f32 / (w - 1) as f32)).round() as u8;
+            ramp.put_pixel(x, y, Rgba([v, v, v, 255]));
+        }
+    }
+    let grad_cfg = VectorizeConfig {
+        model: Model::Photo,
+        tolerance: 22,
+        deantialiasing: DeAntialiasing::Off,
+        fit_gradients: true,
+        gradient_fit: GradientFit::On,
+        ..VectorizeConfig::default()
+    };
+    let ramp_rep = run_staged_and_verify(&ramp, Some(&ramp), &grad_cfg);
+    assert!(
+        ramp_rep.res.document.svg.contains(r##"offset="0%" stop-color="#000000""##),
+        "compressed start stop: {}",
+        ramp_rep.res.document.svg
+    );
+    assert!(
+        ramp_rep.res.document.svg.contains(r##"offset="100%" stop-color="#ffffff""##),
+        "compressed end stop: {}",
+        ramp_rep.res.document.svg
+    );
+    assert!(ramp_rep.rmse <= 2.5, "ramp rmse={}", ramp_rep.rmse);
+
+    let mut rad = RgbaImage::from_pixel(200, 200, Rgba([255, 255, 255, 255]));
+    for y in 0..200u32 {
+        for x in 0..200u32 {
+            let d = (x as f32 + 0.5 - 100.0).hypot(y as f32 + 0.5 - 100.0);
+            if d <= 82.0 {
+                let t = ((x as f32 + 0.5 - 82.0).hypot(y as f32 + 0.5 - 82.0) / 100.0).min(1.0);
+                rad.put_pixel(
+                    x,
+                    y,
+                    Rgba([
+                        (255.0 - 130.0 * t).round() as u8,
+                        (220.0 * (1.0 - t)).round() as u8,
+                        (30.0 + 180.0 * t).round() as u8,
+                        255,
+                    ]),
+                );
+            }
+        }
+    }
+    let rad_rep = run_staged_and_verify(&rad, Some(&rad), &grad_cfg);
+    assert!(
+        rad_rep.res.document.svg.contains("<radialGradient "),
+        "expected radialGradient, got: {}",
+        rad_rep.res.document.svg
+    );
+    assert!(
+        !rad_rep.res.document.svg.contains("<feTurbulence "),
+        "clean radial gradient should not fall back to noisy mesh: {}",
+        rad_rep.res.document.svg
+    );
+    assert!(rad_rep.rmse <= 6.0, "radial rmse={}", rad_rep.rmse);
+}

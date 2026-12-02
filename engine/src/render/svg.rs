@@ -18,6 +18,15 @@ pub struct LinearGradientDef {
     pub stops: Vec<(u8, Rgb8)>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RadialGradientDef {
+    pub id: String,
+    pub cx_10x: f64,
+    pub cy_10x: f64,
+    pub r_10x: f64,
+    pub stops: Vec<(u8, Rgb8)>,
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct PaintByNumbersLabel {
     pub x: f64,
@@ -41,6 +50,7 @@ pub struct MeshGradientLayer {
     pub bbox_10x: (f64, f64, f64, f64),
     pub base_fill: Rgb8,
     pub base_grad: Option<LinearGradientDef>,
+    pub base_radial: Option<RadialGradientDef>,
     pub broad_std_10x: f64,
     pub detail_std_10x: f64,
     pub broad_blobs: Vec<MeshBlobGroup>,
@@ -55,6 +65,7 @@ pub struct SvgRenderOptions {
     pub debug_xray: bool,
     pub emit_circle_primitives: bool,
     pub gradients: HashMap<String, LinearGradientDef>,
+    pub radial_gradients: HashMap<String, RadialGradientDef>,
     pub path_fills: HashMap<String, Rgb8>,
     pub layer_opacities: HashMap<String, f32>,
     pub mesh_layers: HashMap<String, MeshGradientLayer>,
@@ -196,7 +207,9 @@ pub fn render_svg_document_with_options(
         w_attr, h_attr, viewbox
     );
 
-    let has_defs = !opts.gradients.is_empty() || !opts.mesh_layers.is_empty();
+    let has_defs = !opts.gradients.is_empty()
+        || !opts.radial_gradients.is_empty()
+        || !opts.mesh_layers.is_empty();
     if has_defs {
         svg.push_str("  <defs>\n");
         let mut all_grads: Vec<&LinearGradientDef> = opts.gradients.values().collect();
@@ -222,6 +235,30 @@ pub fn render_svg_document_with_options(
                 );
             }
             svg.push_str("    </linearGradient>\n");
+        }
+        let mut all_radial: Vec<&RadialGradientDef> = opts.radial_gradients.values().collect();
+        for mesh in opts.mesh_layers.values() {
+            if let Some(rg) = &mesh.base_radial {
+                all_radial.push(rg);
+            }
+        }
+        all_radial.sort_by(|a, b| a.id.cmp(&b.id));
+        all_radial.dedup_by(|a, b| a.id == b.id);
+        for g in all_radial {
+            let _ = writeln!(
+                svg,
+                r#"    <radialGradient id="{}" gradientUnits="userSpaceOnUse" cx="{:.1}" cy="{:.1}" r="{:.1}">"#,
+                g.id, g.cx_10x, g.cy_10x, g.r_10x
+            );
+            for &(pct, col) in &g.stops {
+                let _ = writeln!(
+                    svg,
+                    r#"      <stop offset="{}%" stop-color="{}"/>"#,
+                    pct,
+                    col.to_hex()
+                );
+            }
+            svg.push_str("    </radialGradient>\n");
         }
         let mut mesh_defs: Vec<&MeshGradientLayer> = opts.mesh_layers.values().collect();
         mesh_defs.sort_by(|a, b| a.id.cmp(&b.id));
@@ -306,6 +343,7 @@ pub fn render_svg_document_with_options(
             .base_grad
             .as_ref()
             .map(|g| format!("url(#{})", g.id))
+            .or_else(|| mesh.base_radial.as_ref().map(|g| format!("url(#{})", g.id)))
             .unwrap_or_else(|| mesh.base_fill.to_hex());
         let _ = writeln!(
             svg,
@@ -367,6 +405,8 @@ pub fn render_svg_document_with_options(
             "none".to_string()
         } else if let Some(grad) = opts.gradients.get(&layer.id) {
             format!("url(#{})", grad.id)
+        } else if let Some(grad) = opts.radial_gradients.get(&layer.id) {
+            format!("url(#{})", grad.id)
         } else {
             layer.fill.map_or_else(|| "none".to_string(), |c| c.to_hex())
         };
@@ -404,6 +444,8 @@ pub fn render_svg_document_with_options(
             }
             let path_fill_attr = if !pbn_mode {
                 if let Some(g) = opts.gradients.get(&p.id) {
+                    format!(r#" fill="url(#{})""#, g.id)
+                } else if let Some(g) = opts.radial_gradients.get(&p.id) {
                     format!(r#" fill="url(#{})""#, g.id)
                 } else if let Some(col) = opts.path_fills.get(&p.id) {
                     format!(r#" fill="{}""#, col.to_hex())

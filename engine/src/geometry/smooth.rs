@@ -353,10 +353,13 @@ fn smooth_closed_loop(pts: &[GridPt]) -> SmoothedPolygon {
         .map(|&idx| Point2::new(linear[idx].x as f64, linear[idx].y as f64))
         .collect();
 
+    let orig_area2 = grid_signed_area_2x(pts).abs() as f64;
+    let min_area2 = 0.72 * orig_area2;
+
     let s = raw.len();
-    if s < 3 {
+    if s < 3 || (orig_area2 > 0.0 && poly_signed_area_2x(&raw).abs() < min_area2) {
         return SmoothedPolygon {
-            points: raw,
+            points: preserve_thin_closed_loop(pts, orig_area2),
             closed: true,
         };
     }
@@ -375,9 +378,181 @@ fn smooth_closed_loop(pts: &[GridPt]) -> SmoothedPolygon {
         }
     }
 
+    if orig_area2 > 0.0 && poly_signed_area_2x(&adjusted).abs() < min_area2 {
+        return SmoothedPolygon {
+            points: preserve_thin_closed_loop(pts, orig_area2),
+            closed: true,
+        };
+    }
+
     SmoothedPolygon {
         points: adjusted,
         closed: true,
+    }
+}
+
+fn grid_signed_area_2x(pts: &[GridPt]) -> i64 {
+    let n = pts.len();
+    if n < 3 {
+        return 0;
+    }
+    let mut sum = 0i64;
+    for i in 0..n {
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        sum += a.x as i64 * b.y as i64 - b.x as i64 * a.y as i64;
+    }
+    sum
+}
+
+fn poly_signed_area_2x(pts: &[Point2]) -> f64 {
+    let n = pts.len();
+    if n < 3 {
+        return 0.0;
+    }
+    let mut sum = 0.0;
+    for i in 0..n {
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        sum += a.x * b.y - b.x * a.y;
+    }
+    sum
+}
+
+fn decimate_collinear_grid(pts: &[GridPt]) -> Vec<Point2> {
+    let n = pts.len();
+    if n <= 3 {
+        return pts.iter().map(|p| Point2::new(p.x as f64, p.y as f64)).collect();
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let a = pts[(i + n - 1) % n];
+        let b = pts[i];
+        let c = pts[(i + 1) % n];
+        let cross = (b.x - a.x) as i64 * (c.y - b.y) as i64
+            - (b.y - a.y) as i64 * (c.x - b.x) as i64;
+        if cross != 0 {
+            out.push(Point2::new(b.x as f64, b.y as f64));
+        }
+    }
+    if out.len() < 3 {
+        return pts.iter().map(|p| Point2::new(p.x as f64, p.y as f64)).collect();
+    }
+    out
+}
+
+fn dp_mark_open(pts: &[Point2], start: usize, end: usize, tol: f64, keep: &mut [bool]) {
+    if end <= start + 1 {
+        return;
+    }
+    let a = pts[start];
+    let b = pts[end];
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let len = (dx * dx + dy * dy).sqrt();
+    let mut best_i = start;
+    let mut best_d = -1.0f64;
+    for k in (start + 1)..end {
+        let p = pts[k];
+        let d = if len < 1e-12 {
+            p.dist(a)
+        } else {
+            ((p.x - a.x) * dy - (p.y - a.y) * dx).abs() / len
+        };
+        if d > best_d {
+            best_d = d;
+            best_i = k;
+        }
+    }
+    if best_d > tol {
+        keep[best_i] = true;
+        dp_mark_open(pts, start, best_i, tol, keep);
+        dp_mark_open(pts, best_i, end, tol, keep);
+    }
+}
+
+/// Preserve thin closed loops (e.g. 1-2 px strokes) that the +-1 corridor collapsed.
+fn preserve_thin_closed_loop(pts: &[GridPt], orig_area2: f64) -> Vec<Point2> {
+    let corners = decimate_collinear_grid(pts);
+    let m = corners.len();
+    if m <= 12 {
+        return corners;
+    }
+    let mut best_dist = -1.0f64;
+    let (mut ia, mut ib) = (0usize, m / 2);
+    // Find farthest boundary vertex pair using 8 extremal directions in O(m).
+    let mut ex = [0usize; 8];
+    let mut ex_v = [
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for (i, p) in corners.iter().enumerate() {
+        let s = [p.x, p.x, p.y, p.y, p.x + p.y, p.x + p.y, p.x - p.y, p.x - p.y];
+        for k in [0usize, 2, 4, 6] {
+            if s[k] < ex_v[k] {
+                ex_v[k] = s[k];
+                ex[k] = i;
+            }
+        }
+        for k in [1usize, 3, 5, 7] {
+            if s[k] > ex_v[k] {
+                ex_v[k] = s[k];
+                ex[k] = i;
+            }
+        }
+    }
+    for &u in &ex {
+        for &v in &ex {
+            let d = corners[u].dist(corners[v]);
+            if d > best_dist {
+                best_dist = d;
+                ia = u;
+                ib = v;
+            }
+        }
+    }
+    if ia > ib {
+        std::mem::swap(&mut ia, &mut ib);
+    }
+    if ia == ib {
+        return corners;
+    }
+
+    let half1: Vec<Point2> = corners[ia..=ib].to_vec();
+    let mut keep1 = vec![false; half1.len()];
+    keep1[0] = true;
+    keep1[half1.len() - 1] = true;
+    dp_mark_open(&half1, 0, half1.len() - 1, 0.42, &mut keep1);
+
+    let mut half2 = Vec::with_capacity(m - ib + ia + 1);
+    half2.extend_from_slice(&corners[ib..]);
+    half2.extend_from_slice(&corners[..=ia]);
+    let mut keep2 = vec![false; half2.len()];
+    keep2[0] = true;
+    keep2[half2.len() - 1] = true;
+    dp_mark_open(&half2, 0, half2.len() - 1, 0.42, &mut keep2);
+
+    let mut out = Vec::new();
+    for (i, &p) in half1.iter().enumerate() {
+        if keep1[i] {
+            out.push(p);
+        }
+    }
+    for (i, &p) in half2.iter().enumerate().skip(1) {
+        if i + 1 < half2.len() && keep2[i] {
+            out.push(p);
+        }
+    }
+    if out.len() >= 3 && (orig_area2 <= 0.0 || poly_signed_area_2x(&out).abs() >= 0.65 * orig_area2) {
+        out
+    } else {
+        corners
     }
 }
 

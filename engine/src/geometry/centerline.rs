@@ -267,17 +267,37 @@ pub fn trace_centerline_mask(
     }
 
     let mut radii: Vec<f32> = Vec::new();
+    let mut skel_len = 0usize;
     let mut fitted = Vec::new();
     for (pix_chain, closed) in chains_pts {
         if pix_chain.len() < 2 {
             continue;
         }
+        skel_len += pix_chain.len();
         for &p in &pix_chain {
             radii.push(dist[p]);
         }
         let pts: Vec<Point2> = pix_chain
             .iter()
-            .map(|&idx| Point2::new((idx % wi) as f64 + 0.5, (idx / wi) as f64 + 0.5))
+            .map(|&idx| {
+                let x = idx % wi;
+                let y = idx / wi;
+                let has_l = x > 0 && mask[y * wi + (x - 1)] && !skel[y * wi + (x - 1)];
+                let has_r = x + 1 < wi && mask[y * wi + (x + 1)] && !skel[y * wi + (x + 1)];
+                let has_u = y > 0 && mask[(y - 1) * wi + x] && !skel[(y - 1) * wi + x];
+                let has_d = y + 1 < hi && mask[(y + 1) * wi + x] && !skel[(y + 1) * wi + x];
+                let cx = x as f64 + match (has_l, has_r) {
+                    (true, false) => 0.0,
+                    (false, true) => 1.0,
+                    _ => 0.5,
+                };
+                let cy = y as f64 + match (has_u, has_d) {
+                    (true, false) => 0.0,
+                    (false, true) => 1.0,
+                    _ => 0.5,
+                };
+                Point2::new(cx, cy)
+            })
             .collect();
         let poly = SmoothedPolygon {
             points: decimate_collinear(&pts),
@@ -297,7 +317,13 @@ pub fn trace_centerline_mask(
     } else {
         radii[radii.len() / 2]
     };
-    let width_10x = (2.0 * median_r * 10.0).round().max(10.0) as u32;
+    let fg_count = mask.iter().filter(|&&b| b).count();
+    let width_px = if median_r <= 1.25 && skel_len > 0 {
+        (fg_count as f64 / skel_len as f64).clamp(1.0, 2.5)
+    } else {
+        (2.0 * (median_r as f64 - 0.5)).max(1.0)
+    };
+    let width_10x = (width_px * 10.0).round().max(10.0) as u32;
     (fitted, width_10x)
 }
 
