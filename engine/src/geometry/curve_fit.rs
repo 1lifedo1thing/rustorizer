@@ -770,7 +770,7 @@ fn fit_cubic_subchain(
         }
         // Hitting the depth limit with a bad fit used to be accepted silently, which could
         // turn a long run of curves (e.g. a gear outline) into one huge, wrong Bezier.
-        return err <= err_tol || n <= 3;
+        return err <= err_tol;
     }
 
     let split_idx = split.clamp(1, n - 2);
@@ -1093,6 +1093,6 @@ mod tests {
         let merged = merge_smooth_cubics(start, &segs, true, 0.65);
         let chain = FittedChain { start, segments: merged, closed: true };
         let worst = chain_max_dist_to_poly(&chain, &dense);
-        assert!(worst < 3.0, "merged curve strays {worst:.1}px from the outline");
+        assert!(worst < 1.0, "merged curve strays {worst:.1}px from the outline");
     }
 }
