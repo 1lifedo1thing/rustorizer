@@ -111,7 +111,20 @@ Pick the preset that matches your image.
 
 ## Browser app
 
-Start the local web server:
+### Option A: Static Browser WASM (Zero server)
+
+Convert images completely inside the visitor's browser via WebAssembly (`web/studio/`):
+
+```bash
+./wasm/build.sh
+./wasm/serve.sh
+```
+
+Then open <http://127.0.0.1:8080/studio/> (or deploy `web/` to any static host such as Cloudflare Pages, Vercel, or GitHub Pages).
+
+### Option B: Local Native Server (`rustorizer ui`)
+
+Start the native local web server:
 
 ```bash
 rustorizer ui
@@ -120,7 +133,7 @@ rustorizer ui
 Then open:
 
 - Website: <http://127.0.0.1:8080>
-- Studio (convert images in the browser): <http://127.0.0.1:8080/studio>
+- Studio (native `/v1/vectorize`): <http://127.0.0.1:8080/studio>
 
 ## Self-hosting
 

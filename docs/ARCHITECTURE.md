@@ -18,4 +18,4 @@ Rustorizer follows a clean split between the vectorization engine, runtime servi
 ## 3. Website and Workbench (`web/`)
 
 - `web/index.html`: landing website served at `/` (also works as a standalone static page).
-- `web/studio.html`: interactive PNG-to-SVG workbench served at `/studio`.
+- `web/studio/index.html`: interactive PNG-to-SVG workbench served at `/studio` (and `/studio/` with WASM fallback on static hosts).

@@ -6,6 +6,7 @@ cd "$ROOT_DIR"
 
 RUN_TESTS=0
 START_UI=0
+BUILD_WASM=0
 INSTALL_CLI=1
 PERSIST_PATH=1
 BIND_ADDR="127.0.0.1:8080"
@@ -13,6 +14,7 @@ BIND_ADDR="127.0.0.1:8080"
 for arg in "$@"; do
   case "$arg" in
     --test) RUN_TESTS=1 ;;
+    --wasm) BUILD_WASM=1 ;;
     --ui|--serve) START_UI=1 ;;
     --public) START_UI=1; BIND_ADDR="0.0.0.0:8080" ;;
     --no-install) INSTALL_CLI=0 ;;
@@ -24,6 +26,7 @@ Rustorizer Setup Script
 Usage:
   ./setup.sh             Build release binaries and install `rustorizer` locally
   ./setup.sh --test      Also run the full Rust test suite & quality benchmark
+  ./setup.sh --wasm      Also build browser WASM (`web/studio/rustorizer.wasm`)
   ./setup.sh --ui        Build, install, and launch the local web workbench (127.0.0.1:8080)
   ./setup.sh --public    Build, install, and host publicly on 0.0.0.0:8080
   ./setup.sh --no-install  Build release binaries in ./target/release without cargo install
@@ -56,6 +59,11 @@ if [ "$RUN_TESTS" -eq 1 ]; then
   cargo test --workspace
   echo "==> Running benchmark suite..."
   ./target/release/rustorizer --benchmark-suite
+fi
+
+if [ "$BUILD_WASM" -eq 1 ]; then
+  echo "==> Building WebAssembly engine into web/studio/rustorizer.wasm..."
+  ./wasm/build.sh
 fi
 
 if [ "$INSTALL_CLI" -eq 1 ]; then

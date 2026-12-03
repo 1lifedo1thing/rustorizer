@@ -3,6 +3,7 @@ members = [
     "engine",
     "services/api",
     "services/cli",
+    "wasm",
 ]
 resolver = "2"
 
@@ -12,6 +13,14 @@ edition = "2021"
 license = "MIT"
 homepage = "https://github.com/dqev/rustorizer"
 repository = "https://github.com/dqev/rustorizer"
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
 
 [workspace.dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp", "gif"] }

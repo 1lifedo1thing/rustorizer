@@ -1,0 +1,18 @@
+[package]
+name = "vector-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WebAssembly (WASI) bindings for the local Rustorizer vectorization engine"
+
+[lib]
+name = "rustorizer_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vector-core = { path = "../engine" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+image.workspace = true

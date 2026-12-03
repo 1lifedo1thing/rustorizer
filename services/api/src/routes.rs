@@ -32,7 +32,8 @@ async fn changelog_page() -> Html<&'static str> {
 pub(crate) fn mount_web_routes(mut router: Router) -> Router {
     const PAGES: &[(&str, &str)] = &[
         ("/", include_str!("../../../web/index.html")),
-        ("/studio", include_str!("../../../web/studio.html")),
+        ("/studio", include_str!("../../../web/studio/index.html")),
+        ("/studio/", include_str!("../../../web/studio/index.html")),
         ("/docs", include_str!("../../../web/docs/index.html")),
     ];
     for &(route_path, html) in PAGES {
@@ -65,6 +66,24 @@ pub(crate) fn mount_web_routes(mut router: Router) -> Router {
             "image/png",
             "public, max-age=86400",
             include_bytes!("../../../web/logo/og.png"),
+        ),
+        (
+            "/logo/docs-og.png",
+            "image/png",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/docs-og.png"),
+        ),
+        (
+            "/logo/changelog-og.png",
+            "image/png",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/changelog-og.png"),
+        ),
+        (
+            "/logo/studio-og.png",
+            "image/png",
+            "public, max-age=86400",
+            include_bytes!("../../../web/logo/studio-og.png"),
         ),
         (
             "/favicon.ico",

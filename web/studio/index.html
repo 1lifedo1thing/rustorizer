@@ -1,0 +1,1985 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a1a1a" media="(prefers-color-scheme: dark)">
+  <title>Rustorizer Studio - PNG to SVG</title>
+  <meta name="description" content="Convert PNG, JPEG, and WebP images to clean SVG directly in your browser. Inspect layers, edit palettes, compare output, and export vector graphics." />
+  <link rel="canonical" href="https://rustorizer.devc.in/studio" />
+  <meta name="robots" content="index, follow" />
+
+  <!-- Open Graph / Facebook -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://rustorizer.devc.in/studio" />
+  <meta property="og:site_name" content="Rustorizer" />
+  <meta property="og:title" content="Rustorizer Studio - PNG to SVG" />
+  <meta property="og:description" content="Convert PNG, JPEG, and WebP images to clean SVG in your browser with layer inspection, palette tuning, and gradient fitting." />
+  <meta property="og:image" content="https://rustorizer.devc.in/logo/studio-og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Rustorizer Studio - PNG to SVG workbench" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Rustorizer Studio - PNG to SVG" />
+  <meta name="twitter:description" content="Convert PNG, JPEG, and WebP images to clean SVG in your browser with layer inspection and palette tuning." />
+  <meta name="twitter:image" content="https://rustorizer.devc.in/logo/studio-og.png" />
+
+  <!-- Favicon & manifest -->
+  <link rel="icon" type="image/x-icon" href="/logo/favicon.ico" />
+  <link rel="icon" type="image/svg+xml" href="/logo/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/logo/favicon-16x16.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/logo/favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/logo/favicon-48x48.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/logo/apple-touch-icon.png" />
+  <link rel="manifest" href="/site.webmanifest" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('studio-theme') || localStorage.getItem('theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) { }
+    })();
+  </script>
+  <style>
+    @font-face {
+      font-family: "Saans";
+      src: url("/font/SaansVariable.woff2") format("woff2");
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      --bg: #fafafa;
+      --surface-1: #efefef;
+      --surface-2: #e7e7e7;
+      --elev: #ffffff;
+      --text: #111111;
+      --text-alt: #575757;
+      --muted: #767676;
+      --accent: #2563eb;
+      --accent-text: #ffffff;
+      --toggle-bg: #ececec;
+      --toggle-thumb: #ffffff;
+      --toggle-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+      --toggle-active-icon: #111111;
+      --toggle-inactive-icon: #8c8c8c;
+      --loading-backdrop: rgba(255, 255, 255, 0.78);
+      --ok: #16a34a;
+      color-scheme: light;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #1a1a1a;
+        --surface-1: #232323;
+        --surface-2: #2c2c2e;
+        --elev: #2a2a2a;
+        --text: #f2f2f2;
+        --text-alt: rgba(242, 242, 242, 0.68);
+        --muted: rgba(242, 242, 242, 0.45);
+        --accent: #60a5fa;
+        --accent-text: #0b1220;
+        --toggle-bg: #242424;
+        --toggle-thumb: #3c3c3c;
+        --toggle-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+        --toggle-active-icon: #f2f2f2;
+        --toggle-inactive-icon: #737373;
+        --loading-backdrop: rgba(26, 26, 26, 0.78);
+        --ok: #4ade80;
+        color-scheme: dark;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #1a1a1a;
+      --surface-1: #232323;
+      --surface-2: #2c2c2e;
+      --elev: #2a2a2a;
+      --text: #f2f2f2;
+      --text-alt: rgba(242, 242, 242, 0.68);
+      --muted: rgba(242, 242, 242, 0.45);
+      --accent: #60a5fa;
+      --accent-text: #0b1220;
+      --toggle-bg: #242424;
+      --toggle-thumb: #3c3c3c;
+      --toggle-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --toggle-active-icon: #f2f2f2;
+      --toggle-inactive-icon: #737373;
+      --loading-backdrop: rgba(26, 26, 26, 0.78);
+      --ok: #4ade80;
+      color-scheme: dark;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    * {
+      -webkit-tap-highlight-color: transparent;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    ::-webkit-scrollbar {
+      width: 0;
+      height: 0;
+      display: none;
+    }
+
+    html,
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Saans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      font-weight: 440;
+      font-variation-settings: "wght" 440;
+      line-height: 1.45;
+      letter-spacing: -0.01em;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      overscroll-behavior: none;
+      min-height: 100dvh;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .page {
+      width: 100%;
+      max-width: 1320px;
+      margin-inline: auto;
+      padding: 16px clamp(14px, 3vw, 28px) calc(20px + env(safe-area-inset-bottom));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 100dvh;
+    }
+
+    @media (min-width: 1024px) {
+      html,
+      body {
+        height: 100dvh;
+        overflow: hidden;
+      }
+
+      .page {
+        height: 100dvh;
+        overflow: hidden;
+        padding: 16px 28px 18px;
+      }
+    }
+
+    /* Header (matches web/index.html & docs cleanly) */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand svg {
+      width: 30px;
+      height: 30px;
+      display: block;
+      flex-shrink: 0;
+    }
+
+    .brand-meta {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .brand-name {
+      font-size: 15px;
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+
+    .brand-sub {
+      font-size: 13px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .health {
+      font-size: 12.5px;
+      color: var(--muted);
+      padding-right: 4px;
+      white-space: nowrap;
+    }
+
+    .health.ready {
+      color: var(--text-alt);
+    }
+
+    /* Theme toggle identical to web/index.html, web/docs, web/changelog */
+    .theme-toggle {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 9999px;
+      background-color: var(--toggle-bg);
+      border: 0;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .theme-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background-color: var(--toggle-thumb);
+      box-shadow: var(--toggle-thumb-shadow);
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+      pointer-events: none;
+    }
+
+    [data-theme="dark"] .theme-thumb {
+      transform: translateX(24px);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .theme-thumb {
+        transform: translateX(24px);
+      }
+    }
+
+    .theme-option {
+      position: relative;
+      z-index: 1;
+      width: 24px;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--toggle-inactive-icon);
+      transition: color 0.2s ease;
+    }
+
+    html:not([data-theme="dark"]) .theme-option-light,
+    [data-theme="dark"] .theme-option-dark {
+      color: var(--toggle-active-icon);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .theme-option-dark {
+        color: var(--toggle-active-icon);
+      }
+      :root:not([data-theme="light"]) .theme-option-light {
+        color: var(--toggle-inactive-icon);
+      }
+    }
+
+    /* Only two clean button types: primary & secondary (surface shade) */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 32px;
+      padding: 0 15px;
+      border: 0;
+      border-radius: 9999px;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 440;
+      font-variation-settings: "wght" 440;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity 0.15s ease, background-color 0.18s ease, color 0.18s ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      opacity: 0.9;
+    }
+
+    .btn-secondary {
+      background: var(--surface-1);
+      color: var(--text);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--surface-2);
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* Quiet text links/tabs (no filled pills everywhere) */
+    .text-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .text-tab {
+      position: relative;
+      border: 0;
+      background: transparent;
+      padding: 4px 0;
+      font: inherit;
+      font-size: 13px;
+      color: var(--muted);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 0.15s ease;
+    }
+
+    .text-tab:hover:not(:disabled) {
+      color: var(--text);
+    }
+
+    .text-tab.active {
+      color: var(--text);
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+    }
+
+    .text-tab.active::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 1.5px;
+      background: var(--text);
+      border-radius: 2px;
+    }
+
+    .text-tab:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    /* Workspace grid */
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    @media (min-width: 1024px) {
+      .workspace {
+        grid-template-columns: 284px minmax(0, 1fr);
+        align-items: stretch;
+        gap: 16px;
+      }
+    }
+
+    .panel {
+      background: var(--surface-1);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 0;
+    }
+
+    @media (min-width: 1024px) {
+      .controls {
+        height: 100%;
+        overflow-y: auto;
+      }
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .panel-head h2 {
+      font-size: 13px;
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+      letter-spacing: -0.01em;
+    }
+
+    /* Preset switcher: quiet surface-2 row, single active contrast */
+    .presets {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      background: var(--surface-2);
+      border-radius: 10px;
+      padding: 3px;
+    }
+
+    .preset-opt {
+      border: 0;
+      background: transparent;
+      color: var(--text-alt);
+      border-radius: 7px;
+      height: 28px;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .preset-opt:hover {
+      color: var(--text);
+    }
+
+    .preset-opt.active {
+      background: var(--elev);
+      color: var(--text);
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+    }
+
+    .tab-pane {
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    label {
+      font-size: 12.5px;
+      color: var(--text-alt);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    label span {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .select-wrap {
+      position: relative;
+    }
+
+    .select-wrap::after {
+      content: "";
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      width: 6px;
+      height: 6px;
+      border-right: 1.6px solid var(--muted);
+      border-bottom: 1.6px solid var(--muted);
+      transform: translateY(-65%) rotate(45deg);
+      pointer-events: none;
+    }
+
+    select,
+    input[type="number"] {
+      width: 100%;
+      height: 34px;
+      background: var(--elev);
+      color: var(--text);
+      border: 0;
+      border-radius: 10px;
+      padding: 0 11px;
+      font: inherit;
+      font-size: 13px;
+      appearance: none;
+      -webkit-appearance: none;
+    }
+
+    select {
+      padding-right: 28px;
+      cursor: pointer;
+    }
+
+    input[type="number"] {
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      --p: 0%;
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 24px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 5px;
+      border-radius: 9999px;
+      background: linear-gradient(to right, var(--accent) 0 var(--p), var(--surface-2) var(--p) 100%);
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      margin-top: -5.5px;
+      border: 0;
+      border-radius: 50%;
+      background: var(--text);
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: 5px;
+      border-radius: 9999px;
+      background: var(--surface-2);
+    }
+
+    input[type="range"]::-moz-range-progress {
+      height: 5px;
+      border-radius: 9999px;
+      background: var(--accent);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border: 0;
+      border-radius: 50%;
+      background: var(--text);
+    }
+
+    .checks {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .check-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 6px 0;
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .check-item input {
+      accent-color: var(--accent);
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Main column */
+    .main-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    @media (min-width: 1024px) {
+      .main-stack {
+        height: 100%;
+      }
+    }
+
+    /* Compact single-row drop bar */
+    .dropzone {
+      background: var(--surface-1);
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 0.18s ease;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      background: var(--surface-2);
+    }
+
+    .drop-meta {
+      min-width: 0;
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .dropzone-title {
+      font-size: 13.5px;
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+
+    .dropzone-sub {
+      color: var(--muted);
+      font-size: 12.5px;
+      white-space: nowrap;
+    }
+
+    /* Quiet toolbar without pill bloat */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+      padding-inline: 2px;
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .zoom-lbl {
+      font-size: 12.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      min-width: 36px;
+      text-align: center;
+    }
+
+    /* Viewports */
+    .view-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+      min-height: 220px;
+    }
+
+    @media (min-width: 1024px) {
+      .view-grid {
+        flex: 1;
+        min-height: 0;
+      }
+    }
+
+    .view-grid.mode-split {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .stage-card {
+      background: var(--surface-1);
+      border-radius: 14px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-height: 0;
+    }
+
+    .stage-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      padding-inline: 2px;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .stage-head strong {
+      color: var(--text);
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+    }
+
+    .stage-head span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .viewport {
+      position: relative;
+      height: clamp(220px, 34dvh, 320px);
+      border-radius: 10px;
+      background: var(--elev);
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    @media (min-width: 1024px) {
+      .viewport {
+        height: 100%;
+        flex: 1;
+        min-height: 180px;
+      }
+    }
+
+    .viewport.dragging {
+      cursor: grabbing;
+    }
+
+    .viewport.canvas-light {
+      background: #ffffff;
+    }
+
+    .viewport.canvas-dark {
+      background: #121212;
+    }
+
+    .viewport.canvas-mid {
+      background: #8a8a8a;
+    }
+
+    .stage-loading {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      background: var(--loading-backdrop);
+      backdrop-filter: blur(2px);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .stage-loading.hidden {
+      display: none;
+    }
+
+    .spin {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      border: 2px solid var(--surface-2);
+      border-top-color: var(--text);
+      animation: studioSpin 0.65s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes studioSpin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .spin {
+        animation-duration: 1.5s;
+      }
+    }
+
+    .stage-layer {
+      transform-origin: center center;
+      will-change: transform;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .stage-layer img,
+    .stage-layer svg {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      display: block;
+      image-rendering: pixelated;
+    }
+
+    /* Clean bottom inspector without boxed-pill clutter */
+    .inspector {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .inspector-body {
+      max-height: 150px;
+      overflow-y: auto;
+    }
+
+    @media (max-width: 1023px) {
+      .inspector-body {
+        max-height: none;
+      }
+    }
+
+    .stats-line {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      font-size: 12.5px;
+      color: var(--text-alt);
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 10px;
+    }
+
+    .stats-line b {
+      color: var(--text);
+      font-weight: 630;
+      font-variation-settings: "wght" 630;
+    }
+
+    .swatches {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+    }
+
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-alt);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .cand-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .code-wrap {
+      position: relative;
+    }
+
+    .code-box {
+      width: 100%;
+      min-height: 92px;
+      max-height: 145px;
+      overflow: auto;
+      background: var(--elev);
+      color: var(--text-alt);
+      border-radius: 10px;
+      padding: 10px 42px 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .copy-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border: 0;
+      border-radius: 8px;
+      background: var(--surface-1);
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .copy-btn:hover:not(:disabled) {
+      color: var(--text);
+    }
+
+    .copy-btn:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    .copy-btn svg {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+
+    .copy-btn .ic-check {
+      opacity: 0;
+      transform: scale(0.6);
+      color: var(--ok);
+    }
+
+    .copy-btn.copied .ic-copy {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+
+    .copy-btn.copied .ic-check {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* Mobile section bar */
+    .mob-bar {
+      display: none;
+    }
+
+    @media (max-width: 1023px) {
+      .mob-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 2px 2px 0;
+      }
+
+      .workspace {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .main-stack {
+        order: 1;
+      }
+
+      .controls {
+        order: 2;
+      }
+
+      .mob-hidden {
+        display: none !important;
+      }
+
+      .insp-head-desktop {
+        display: none !important;
+      }
+    }
+
+    /* Mobile touch sizing & prevent iOS Safari auto-zoom */
+    @media (max-width: 639px) {
+      .page {
+        padding: 12px 14px calc(18px + env(safe-area-inset-bottom));
+        gap: 10px;
+      }
+
+      .brand-sub,
+      .health {
+        display: none;
+      }
+
+      .btn {
+        height: 36px;
+        padding: 0 14px;
+      }
+
+      select,
+      input[type="number"] {
+        height: 38px;
+        font-size: 16px;
+      }
+
+      .text-tab {
+        padding: 6px 0;
+        font-size: 13.5px;
+      }
+
+      .view-grid.mode-split {
+        grid-template-columns: 1fr;
+      }
+
+      #viewSplitBtn {
+        display: none;
+      }
+
+      .presets {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .preset-opt {
+        height: 34px;
+        font-size: 13px;
+      }
+
+      .dropzone-sub {
+        display: none;
+      }
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .placeholder {
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+
+    html.theme-anim,
+    html.theme-anim *,
+    html.theme-anim *::before,
+    html.theme-anim *::after {
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="page">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Rustorizer home">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="#81ACEC" aria-hidden="true">
+          <path
+            d="M64 14.93c3.36 0 7.46 1.22 13.21 8.95.26.35 11.23 14.75 11.23 22.72 0 10.28-8.51 13.17-24.44 13.17S39.56 56.88 39.56 46.6c0-7.97 10.97-22.37 11.23-22.72 5.75-7.73 9.85-8.95 13.21-8.95" />
+          <circle cx="34.66" cy="88" r="24" fill-opacity=".50" />
+          <path fill-opacity=".28"
+            d="M85.31 64.09H96.1c11.05 0 18.53 7.48 18.53 18.52v10.8c0 11.05-7.48 18.53-18.53 18.53H85.31c-11.05 0-18.53-7.48-18.53-18.53v-10.8c0-11.04 7.48-18.52 18.53-18.52" />
+        </svg>
+        <span class="brand-meta">
+          <span class="brand-name">Rustorizer</span>
+          <span class="brand-sub">Studio</span>
+        </span>
+      </a>
+
+      <div class="top-actions">
+        <span class="health" id="healthPill">Loading WASM</span>
+
+        <button type="button" class="theme-toggle" id="themeBtn" aria-label="Toggle dark theme" aria-pressed="false">
+          <span class="theme-thumb" aria-hidden="true"></span>
+          <span class="theme-option theme-option-light" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2"></path>
+              <path d="M12 20v2"></path>
+              <path d="m4.93 4.93 1.41 1.41"></path>
+              <path d="m17.66 17.66 1.41 1.41"></path>
+              <path d="M2 12h2"></path>
+              <path d="M20 12h2"></path>
+              <path d="m6.34 17.66-1.41 1.41"></path>
+              <path d="m19.07 4.93-1.41 1.41"></path>
+            </svg>
+          </span>
+          <span class="theme-option theme-option-dark" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+            </svg>
+          </span>
+        </button>
+
+        <button class="btn btn-secondary" id="downloadBtn" type="button" disabled>Download</button>
+        <button class="btn btn-primary" id="runBtn" type="button" disabled>Run</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="panel controls" id="settingsPanel">
+        <div class="panel-head">
+          <h2>Settings</h2>
+          <div class="text-tabs" role="tablist" aria-label="Settings mode">
+            <button type="button" class="text-tab active" id="tabBasic">Basic</button>
+            <button type="button" class="text-tab" id="tabAdv">Advanced</button>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="paneBasic">
+          <div class="presets">
+            <button class="preset-opt" id="presetClipart" type="button">Clipart</button>
+            <button class="preset-opt" id="presetGradient" type="button">Gradient</button>
+            <button class="preset-opt" id="presetPhoto" type="button">Photo</button>
+            <button class="preset-opt" id="presetLine" type="button">Line</button>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="modelSel">Model</label>
+              <div class="select-wrap">
+                <select id="modelSel">
+                  <option value="clipart">Clipart</option>
+                  <option value="photo">Photo</option>
+                  <option value="sketch">Sketch</option>
+                  <option value="drawing">Drawing</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="algoSel">Algorithm</label>
+              <div class="select-wrap">
+                <select id="algoSel">
+                  <option value="overlap">Overlap</option>
+                  <option value="merge">Merge</option>
+                  <option value="no_overlap">No Overlap</option>
+                  <option value="single">Single</option>
+                  <option value="stroked_single">Stroked Single</option>
+                  <option value="border">Border</option>
+                  <option value="contour">Contour</option>
+                  <option value="centerline">Centerline</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="overlapRange">Overlap <span id="overlapVal">2</span></label>
+            <input id="overlapRange" type="range" min="0" max="5" step="1" value="2">
+          </div>
+
+          <div class="field">
+            <label for="roundnessRange">Roundness <span id="roundnessVal">5</span></label>
+            <input id="roundnessRange" type="range" min="0" max="5" step="1" value="5">
+          </div>
+
+          <div class="field">
+            <label for="tolRange">Color tolerance <span id="tolVal">20</span></label>
+            <input id="tolRange" type="range" min="0" max="90" step="1" value="20">
+          </div>
+
+          <label class="check-item">Remove background <input id="rmBgChk" type="checkbox"></label>
+        </div>
+
+        <div class="tab-pane hidden" id="paneAdv">
+          <div class="field-row">
+            <div class="field">
+              <label for="minAreaNum">Min area</label>
+              <input id="minAreaNum" type="number" min="0" max="500" step="1" value="5">
+            </div>
+            <div class="field">
+              <label for="budgetNum">Max bytes</label>
+              <input id="budgetNum" type="number" min="0" step="512" placeholder="Off">
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="deAaSel">De-antialias</label>
+              <div class="select-wrap">
+                <select id="deAaSel">
+                  <option value="smart">Smart</option>
+                  <option value="off">Off</option>
+                  <option value="min">Min</option>
+                  <option value="low">Low</option>
+                  <option value="mid">Mid</option>
+                  <option value="high">High</option>
+                  <option value="max">Max</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="noiseSel">Denoise</label>
+              <div class="select-wrap">
+                <select id="noiseSel">
+                  <option value="off">Off</option>
+                  <option value="low">Low</option>
+                  <option value="high">High</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="gradSel">Fit gradients</label>
+            <div class="select-wrap">
+              <select id="gradSel">
+                <option value="auto" selected>Auto (detect)</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="checks">
+            <label class="check-item">Circle detection <input id="circleChk" type="checkbox" checked></label>
+            <label class="check-item">Emit &lt;circle&gt; <input id="emitCircleChk" type="checkbox" checked></label>
+            <label class="check-item">MRF edge refinement <input id="mrfChk" type="checkbox" checked></label>
+            <label class="check-item">Accent recovery <input id="accentChk" type="checkbox" checked></label>
+            <label class="check-item">2x EPX upscale <input id="up2Chk" type="checkbox"></label>
+            <label class="check-item">Paint by numbers <input id="pbnChk" type="checkbox"></label>
+            <label class="check-item">X-ray overlay <input id="xrayChk" type="checkbox"></label>
+            <label class="check-item">Standalone XML header <input id="xmlChk" type="checkbox" checked></label>
+          </div>
+
+          <button class="btn btn-secondary" id="clearCustomPalBtn" type="button" disabled>
+            Clear pinned palette
+          </button>
+        </div>
+      </aside>
+
+      <main class="main-stack">
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload PNG or raster image">
+          <div class="drop-meta">
+            <span class="dropzone-title" id="fileTitle">Drop, paste, or choose an image</span>
+            <span class="dropzone-sub" id="fileSub">PNG, JPEG, WebP in browser WASM</span>
+          </div>
+          <button class="btn btn-secondary" type="button" id="pickBtn">Choose file</button>
+          <input id="fileInput" class="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp">
+        </div>
+
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <button class="text-tab" id="zoomOutBtn" type="button">Zoom -</button>
+            <span class="zoom-lbl" id="zoomLbl">100%</span>
+            <button class="text-tab" id="zoomInBtn" type="button">Zoom +</button>
+            <button class="text-tab" id="zoomResetBtn" type="button">Reset</button>
+          </div>
+          <div class="toolbar-group">
+            <button class="text-tab active" id="viewSplitBtn" type="button">Split</button>
+            <button class="text-tab" id="viewSvgBtn" type="button">SVG</button>
+            <button class="text-tab" id="viewOrigBtn" type="button">Original</button>
+            <button class="text-tab" id="bgModeBtn" type="button">BG: Auto</button>
+            <button class="text-tab" id="palBtn" type="button" disabled>Palettes</button>
+          </div>
+        </div>
+
+        <div class="view-grid mode-split" id="viewGrid">
+          <div class="stage-card" id="rasterCard">
+            <div class="stage-head">
+              <strong>Original</strong>
+              <span id="rasterDims">-</span>
+            </div>
+            <div class="viewport" id="rasterVp">
+              <div class="stage-layer" id="rasterLayer">
+                <span class="placeholder">No image yet</span>
+              </div>
+            </div>
+          </div>
+          <div class="stage-card" id="svgCard">
+            <div class="stage-head">
+              <strong>Vector SVG</strong>
+              <span id="svgDims">-</span>
+            </div>
+            <div class="viewport" id="svgVp">
+              <div class="stage-layer" id="svgLayer">
+                <span class="placeholder">Output appears here</span>
+              </div>
+              <div class="stage-loading hidden" id="svgLoading" aria-live="polite">
+                <span class="spin" aria-hidden="true"></span>
+                <span id="svgLoadText">Tracing…</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mob-bar">
+          <div class="text-tabs" role="tablist" aria-label="Studio mobile sections">
+            <button type="button" class="text-tab active" id="mobTabSettings">Settings</button>
+            <button type="button" class="text-tab" id="mobTabPalette">Palette</button>
+            <button type="button" class="text-tab" id="mobTabCode">SVG Code</button>
+          </div>
+        </div>
+
+        <section class="panel inspector" id="inspectorPanel">
+          <div class="panel-head insp-head-desktop">
+            <div class="text-tabs" role="tablist" aria-label="Output inspector">
+              <button type="button" class="text-tab active" id="inspTabInfo">Overview</button>
+              <button type="button" class="text-tab" id="inspTabCode">SVG Code</button>
+            </div>
+            <button type="button" class="text-tab" id="inspCollapseBtn">Hide</button>
+          </div>
+
+          <div class="inspector-body" id="inspectorBody">
+            <div id="inspInfoPane">
+              <div class="stats-line">
+                <span>Time <b id="statMs">-</b></span>
+                <span>Colors <b id="statColors">-</b></span>
+                <span>Segments <b id="statSegs">-</b></span>
+                <span>Size <b id="statBytes">-</b></span>
+              </div>
+              <div class="swatches" id="swatchList">
+                <span class="placeholder">Upload an image to inspect colors.</span>
+              </div>
+              <div class="cand-row" id="candRow"></div>
+            </div>
+
+            <div class="code-wrap hidden" id="inspCodePane">
+              <button class="copy-btn" id="copyBtn" type="button" aria-label="Copy SVG markup" disabled>
+                <svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="12" height="12" rx="2.5"></rect>
+                  <path d="M5 15V5.5A2.5 2.5 0 0 1 7.5 3H15"></path>
+                </svg>
+                <svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 6 9 17l-5-5"></path>
+                </svg>
+              </button>
+              <pre class="code-box" id="svgCode">Waiting for vectorization…</pre>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const studioBase = location.pathname.endsWith("/studio")
+      ? location.pathname + "/"
+      : location.pathname.replace(/[^/]*$/, "");
+    const wasmUrl = studioBase + "rustorizer.wasm";
+    const workerUrl = studioBase + "worker.js";
+
+    const state = {
+      file: null,
+      fileBytes: null,
+      rasterUrl: null,
+      lastSvg: "",
+      lastFileName: "output.svg",
+      customPalette: null,
+      scale: 1,
+      tx: 0,
+      ty: 0,
+      bgModes: ["", "canvas-light", "canvas-dark", "canvas-mid"],
+      bgLabels: ["Auto", "White", "Dark", "Gray"],
+      bgIdx: 0,
+      busy: false,
+      apiOnline: false,
+      wasmReady: false,
+      worker: null,
+      jobId: 0,
+      traceSeq: 0,
+      pending: new Map(),
+      viewMode: window.innerWidth < 640 ? "svg" : "split",
+      inspTab: "info",
+      inspCollapsed: false,
+      mobSection: "settings",
+    };
+
+    const el = (id) => document.getElementById(id);
+
+    function syncThemeBtn() {
+      const root = document.documentElement;
+      const cur = root.getAttribute("data-theme");
+      const sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const isDark = cur ? cur === "dark" : sysDark;
+      el("themeBtn").setAttribute("aria-pressed", isDark ? "true" : "false");
+    }
+
+    function updateEngineLabel() {
+      const pill = el("healthPill");
+      if (state.apiOnline) {
+        pill.classList.add("ready");
+        pill.textContent = "Native API";
+      } else if (state.wasmReady) {
+        pill.classList.add("ready");
+        pill.textContent = "Browser WASM";
+      } else {
+        pill.classList.remove("ready");
+        pill.textContent = "Loading WASM";
+      }
+    }
+
+    function syncResponsivePanels() {
+      const isMobile = window.innerWidth < 1024;
+      const isNarrow = window.innerWidth < 640;
+      const settingsEl = el("settingsPanel");
+      const inspEl = el("inspectorPanel");
+      const infoEl = el("inspInfoPane");
+      const codeEl = el("inspCodePane");
+      const bodyEl = el("inspectorBody");
+
+      if (isMobile) {
+        bodyEl.classList.remove("hidden");
+        settingsEl.classList.toggle("mob-hidden", state.mobSection !== "settings");
+        inspEl.classList.toggle("mob-hidden", state.mobSection === "settings");
+        infoEl.classList.toggle("hidden", state.mobSection !== "palette");
+        codeEl.classList.toggle("hidden", state.mobSection !== "code");
+        el("mobTabSettings").classList.toggle("active", state.mobSection === "settings");
+        el("mobTabPalette").classList.toggle("active", state.mobSection === "palette");
+        el("mobTabCode").classList.toggle("active", state.mobSection === "code");
+      } else {
+        settingsEl.classList.remove("mob-hidden");
+        inspEl.classList.remove("mob-hidden");
+        bodyEl.classList.toggle("hidden", state.inspCollapsed);
+        infoEl.classList.toggle("hidden", state.inspTab !== "info");
+        codeEl.classList.toggle("hidden", state.inspTab !== "code");
+        el("inspTabInfo").classList.toggle("active", state.inspTab === "info");
+        el("inspTabCode").classList.toggle("active", state.inspTab === "code");
+        el("inspCollapseBtn").textContent = state.inspCollapsed ? "Show" : "Hide";
+      }
+
+      if (isNarrow && state.viewMode === "split") {
+        state.viewMode = "svg";
+      }
+      const grid = el("viewGrid");
+      grid.classList.toggle("mode-split", state.viewMode === "split");
+      el("rasterCard").classList.toggle("hidden", state.viewMode === "svg");
+      el("svgCard").classList.toggle("hidden", state.viewMode === "orig");
+      el("viewSplitBtn").classList.toggle("active", state.viewMode === "split");
+      el("viewSvgBtn").classList.toggle("active", state.viewMode === "svg");
+      el("viewOrigBtn").classList.toggle("active", state.viewMode === "orig");
+    }
+
+    function startWorker() {
+      if (state.worker) {
+        state.worker.terminate();
+      }
+      for (const [id, entry] of state.pending.entries()) {
+        entry.reject(new Error("Superseded"));
+        state.pending.delete(id);
+      }
+      const w = new Worker(workerUrl);
+      w.onmessage = ({ data }) => {
+        if (data.type === "ready") {
+          state.wasmReady = true;
+          updateEngineLabel();
+          return;
+        }
+        if (data.type === "init-error") {
+          if (!state.apiOnline) {
+            el("healthPill").textContent = "WASM error";
+          }
+          return;
+        }
+        const entry = state.pending.get(data.id);
+        if (!entry) return;
+        state.pending.delete(data.id);
+        if (data.error) {
+          entry.reject(new Error(data.error));
+        } else {
+          entry.resolve(data.result);
+        }
+      };
+      w.onerror = (ev) => {
+        for (const [id, entry] of state.pending.entries()) {
+          entry.reject(new Error(ev?.message || "WASM worker stopped"));
+          state.pending.delete(id);
+        }
+        state.wasmReady = false;
+        startWorker();
+      };
+      w.postMessage({ type: "init", wasmUrl });
+      state.worker = w;
+    }
+
+    function runWorkerOp(op, payload) {
+      if (!state.worker) startWorker();
+      const id = ++state.jobId;
+      const copy = state.fileBytes.slice().buffer;
+      return new Promise((resolve, reject) => {
+        state.pending.set(id, { resolve, reject });
+        state.worker.postMessage({ id, op, payload, image: copy, wasmUrl }, [copy]);
+      });
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/health", { cache: "no-store" });
+        if (!res.ok) throw new Error();
+        const data = await res.json();
+        state.apiOnline = data?.status === "ok";
+        if (state.apiOnline) {
+          el("healthPill").classList.add("ready");
+          el("healthPill").textContent = "API v" + data.version;
+          return;
+        }
+      } catch {
+        state.apiOnline = false;
+      }
+      startWorker();
+      updateEngineLabel();
+    }
+
+    function readOptions() {
+      const budget = parseInt(el("budgetNum").value, 10);
+      const opts = {
+        model: el("modelSel").value,
+        algorithm: el("algoSel").value,
+        overlap_px: parseInt(el("overlapRange").value, 10),
+        roundness: parseInt(el("roundnessRange").value, 10),
+        tolerance: parseInt(el("tolRange").value, 10),
+        min_area: parseFloat(el("minAreaNum").value) || 0,
+        deantialiasing: el("deAaSel").value,
+        noise_reduction: el("noiseSel").value,
+        circle_detection: el("circleChk").checked,
+        emit_circle_primitives: el("emitCircleChk").checked,
+        mrf_denoise: el("mrfChk").checked,
+        accent_recovery: el("accentChk").checked,
+        gradient_fit: el("gradSel").value,
+        fit_gradients: el("gradSel").value === "on",
+        upscale_2x: el("up2Chk").checked,
+        remove_background: el("rmBgChk").checked,
+        debug_xray: el("xrayChk").checked,
+        standalone_xml: el("xmlChk").checked,
+        format: "json",
+      };
+      if (el("pbnChk").checked) opts.paint_by_numbers = { min_radius: 4.0 };
+      if (budget > 0) opts.target_max_bytes = budget;
+      if (state.customPalette && state.customPalette.length) {
+        opts.custom_palette = state.customPalette;
+      }
+      return opts;
+    }
+
+    function applyTransform() {
+      const t = `translate(${state.tx.toFixed(1)}px, ${state.ty.toFixed(1)}px) scale(${state.scale.toFixed(3)})`;
+      el("rasterLayer").style.transform = t;
+      el("svgLayer").style.transform = t;
+      el("zoomLbl").textContent = Math.round(state.scale * 100) + "%";
+    }
+
+    function resetView() {
+      state.scale = 1;
+      state.tx = 0;
+      state.ty = 0;
+      applyTransform();
+    }
+
+    function bindViewport(vp) {
+      let drag = null;
+      vp.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        vp.setPointerCapture(e.pointerId);
+        vp.classList.add("dragging");
+        drag = { x: e.clientX, y: e.clientY, tx: state.tx, ty: state.ty };
+      });
+      vp.addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        state.tx = drag.tx + (e.clientX - drag.x);
+        state.ty = drag.ty + (e.clientY - drag.y);
+        applyTransform();
+      });
+      const end = () => {
+        drag = null;
+        vp.classList.remove("dragging");
+      };
+      vp.addEventListener("pointerup", end);
+      vp.addEventListener("pointercancel", end);
+      vp.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+        state.scale = Math.max(0.2, Math.min(24, state.scale * factor));
+        applyTransform();
+      }, { passive: false });
+    }
+
+    async function vectorizeViaApi(opts) {
+      const fd = new FormData();
+      fd.append("file", state.file);
+      fd.append("options", JSON.stringify(opts));
+      const res = await fetch("/v1/vectorize", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Vectorize failed");
+      return data;
+    }
+
+    async function vectorizeFile() {
+      if (!state.file || !state.fileBytes) return;
+      if (state.busy && !state.apiOnline) {
+        startWorker();
+      }
+      const seq = ++state.traceSeq;
+      const prevDims = el("svgDims").textContent;
+      state.busy = true;
+      el("runBtn").disabled = true;
+      el("runBtn").textContent = "Tracing…";
+      el("svgDims").textContent = "Tracing…";
+
+      const started = performance.now();
+      const loadBox = el("svgLoading");
+      const loadText = el("svgLoadText");
+      const updateLoadText = () => {
+        const secs = ((performance.now() - started) / 1000).toFixed(1);
+        const phase = !state.apiOnline && !state.wasmReady ? "Loading WASM" : "Tracing";
+        loadText.textContent = `${phase}… ${secs}s`;
+      };
+      updateLoadText();
+      loadBox.classList.remove("hidden");
+      const loadTimer = setInterval(updateLoadText, 100);
+
+      let completed = false;
+      try {
+        const opts = readOptions();
+        let data;
+        if (state.apiOnline) {
+          try {
+            data = await vectorizeViaApi(opts);
+          } catch {
+            state.apiOnline = false;
+            updateEngineLabel();
+            data = await runWorkerOp("vectorize", opts);
+          }
+        } else {
+          data = await runWorkerOp("vectorize", opts);
+        }
+
+        const doc = data.document;
+        state.lastSvg = doc.svg;
+        el("svgLayer").innerHTML = doc.svg;
+        const catLabel = data.detected_category ? ` · ${data.detected_category.replace(/_/g, " ")}` : "";
+        el("svgDims").textContent = `${doc.width}×${doc.height}${catLabel}`;
+        completed = true;
+
+        const segs = doc.layers.reduce(
+          (acc, l) => acc + l.paths.reduce((s, p) => s + p.segment_count, 0),
+          0
+        );
+        el("statMs").textContent = data.timings.total_ms.toFixed(1) + " ms";
+        el("statColors").textContent = String(data.colors.length);
+        el("statSegs").textContent = String(segs);
+        el("statBytes").textContent = doc.svg.length.toLocaleString() + " B";
+        el("svgCode").textContent = doc.svg;
+        el("copyBtn").disabled = false;
+        el("copyBtn").classList.remove("copied");
+        el("downloadBtn").disabled = false;
+
+        const sw = el("swatchList");
+        sw.innerHTML = "";
+        data.colors.forEach((g) => {
+          const item = document.createElement("span");
+          item.className = "swatch";
+          const dot = document.createElement("span");
+          dot.className = "dot";
+          dot.style.background = g.fill;
+          item.appendChild(dot);
+          item.appendChild(document.createTextNode(`${g.fill} ${g.area_pct.toFixed(0)}%`));
+          sw.appendChild(item);
+        });
+      } catch (err) {
+        if (err && /Superseded/.test(err.message)) return;
+        el("svgCode").textContent = "Error: " + err.message;
+        el("copyBtn").disabled = true;
+      } finally {
+        clearInterval(loadTimer);
+        if (seq === state.traceSeq) {
+          loadBox.classList.add("hidden");
+          if (!completed) {
+            el("svgDims").textContent = state.lastSvg && prevDims !== "Tracing…" ? prevDims : "-";
+          }
+          state.busy = false;
+          el("runBtn").disabled = !state.file;
+          el("runBtn").textContent = "Run";
+        }
+      }
+    }
+
+    async function loadPaletteCandidates() {
+      if (!state.file || !state.fileBytes) return;
+      el("palBtn").disabled = true;
+      el("palBtn").textContent = "Sampling…";
+      try {
+        let palettes;
+        if (state.apiOnline) {
+          const bytes = state.fileBytes;
+          let bin = "";
+          const chunk = 0x8000;
+          for (let i = 0; i < bytes.length; i += chunk) {
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+          }
+          const res = await fetch("/v1/palettes", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ image_base64: btoa(bin), counts: [2, 4, 8, 12, 16] }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Failed to generate palettes");
+          palettes = data.palettes;
+        } else {
+          palettes = await runWorkerOp("palettes", [2, 4, 8, 12, 16]);
+        }
+
+        const row = el("candRow");
+        row.innerHTML = "";
+        palettes.forEach((pal) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "text-tab";
+          b.textContent = `Pin ${pal.length} colors`;
+          b.onclick = () => {
+            state.customPalette = pal;
+            el("clearCustomPalBtn").disabled = false;
+            vectorizeFile();
+          };
+          row.appendChild(b);
+        });
+        if (window.innerWidth < 1024) {
+          state.mobSection = "palette";
+          syncResponsivePanels();
+        } else {
+          state.inspTab = "info";
+          state.inspCollapsed = false;
+          syncResponsivePanels();
+        }
+      } catch (err) {
+        el("candRow").textContent = "Palette error: " + err.message;
+      } finally {
+        el("palBtn").disabled = false;
+        el("palBtn").textContent = "Palettes";
+      }
+    }
+
+    async function setFile(file) {
+      if (!file) return;
+      state.file = file;
+      state.fileBytes = new Uint8Array(await file.arrayBuffer());
+      state.customPalette = null;
+      el("clearCustomPalBtn").disabled = true;
+      el("candRow").innerHTML = "";
+      state.lastFileName = (file.name || "image").replace(/\.[^.]+$/, "") + ".svg";
+      el("fileTitle").textContent = file.name || "Pasted image";
+      el("fileSub").textContent = `${(file.size / 1024).toFixed(1)} KB · ${state.apiOnline ? "Native API" : "Browser WASM"}`;
+      if (state.rasterUrl) URL.revokeObjectURL(state.rasterUrl);
+      state.rasterUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        el("rasterDims").textContent = `${img.naturalWidth}×${img.naturalHeight} px`;
+      };
+      img.src = state.rasterUrl;
+      el("rasterLayer").innerHTML = "";
+      el("rasterLayer").appendChild(img);
+      el("runBtn").disabled = false;
+      el("palBtn").disabled = false;
+      resetView();
+      vectorizeFile();
+    }
+
+    const dz = el("dropzone");
+    const fi = el("fileInput");
+    dz.addEventListener("click", () => fi.click());
+    dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fi.click(); } });
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("dragover");
+      if (e.dataTransfer.files[0]) void setFile(e.dataTransfer.files[0]);
+    });
+    fi.addEventListener("change", () => { if (fi.files[0]) void setFile(fi.files[0]); });
+    window.addEventListener("paste", (e) => {
+      const f = Array.from(e.clipboardData?.files || []).find((x) => x.type.startsWith("image/"));
+      if (f) void setFile(f);
+    });
+
+    el("runBtn").addEventListener("click", vectorizeFile);
+    el("palBtn").addEventListener("click", loadPaletteCandidates);
+    el("clearCustomPalBtn").addEventListener("click", () => {
+      state.customPalette = null;
+      el("clearCustomPalBtn").disabled = true;
+      vectorizeFile();
+    });
+    el("downloadBtn").addEventListener("click", () => {
+      if (!state.lastSvg) return;
+      const blob = new Blob([state.lastSvg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = state.lastFileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    let copyTimer = null;
+    el("copyBtn").addEventListener("click", async () => {
+      if (!state.lastSvg) return;
+      try {
+        await navigator.clipboard.writeText(state.lastSvg);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = state.lastSvg;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      const btn = el("copyBtn");
+      btn.classList.add("copied");
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => btn.classList.remove("copied"), 1600);
+    });
+    let themeAnimTimer = null;
+    el("themeBtn").addEventListener("click", () => {
+      const root = document.documentElement;
+      const cur = root.getAttribute("data-theme");
+      const sysDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const isDark = cur ? cur === "dark" : sysDark;
+      const next = isDark ? "light" : "dark";
+      root.classList.add("theme-anim");
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("studio-theme", next); } catch (e) { }
+      syncThemeBtn();
+      clearTimeout(themeAnimTimer);
+      themeAnimTimer = setTimeout(() => root.classList.remove("theme-anim"), 300);
+    });
+    el("bgModeBtn").addEventListener("click", () => {
+      const prev = state.bgModes[state.bgIdx];
+      state.bgIdx = (state.bgIdx + 1) % state.bgModes.length;
+      const next = state.bgModes[state.bgIdx];
+      [el("rasterVp"), el("svgVp")].forEach((v) => {
+        if (prev) v.classList.remove(prev);
+        if (next) v.classList.add(next);
+      });
+      el("bgModeBtn").textContent = "BG: " + state.bgLabels[state.bgIdx];
+    });
+    el("zoomInBtn").addEventListener("click", () => { state.scale = Math.min(24, state.scale * 1.25); applyTransform(); });
+    el("zoomOutBtn").addEventListener("click", () => { state.scale = Math.max(0.2, state.scale / 1.25); applyTransform(); });
+    el("zoomResetBtn").addEventListener("click", resetView);
+
+    el("viewSplitBtn").addEventListener("click", () => { state.viewMode = "split"; syncResponsivePanels(); });
+    el("viewSvgBtn").addEventListener("click", () => { state.viewMode = "svg"; syncResponsivePanels(); });
+    el("viewOrigBtn").addEventListener("click", () => { state.viewMode = "orig"; syncResponsivePanels(); });
+
+    el("tabBasic").addEventListener("click", () => {
+      el("tabBasic").classList.add("active");
+      el("tabAdv").classList.remove("active");
+      el("paneBasic").classList.remove("hidden");
+      el("paneAdv").classList.add("hidden");
+    });
+    el("tabAdv").addEventListener("click", () => {
+      el("tabAdv").classList.add("active");
+      el("tabBasic").classList.remove("active");
+      el("paneAdv").classList.remove("hidden");
+      el("paneBasic").classList.add("hidden");
+    });
+
+    el("inspTabInfo").addEventListener("click", () => { state.inspTab = "info"; state.inspCollapsed = false; syncResponsivePanels(); });
+    el("inspTabCode").addEventListener("click", () => { state.inspTab = "code"; state.inspCollapsed = false; syncResponsivePanels(); });
+    el("inspCollapseBtn").addEventListener("click", () => { state.inspCollapsed = !state.inspCollapsed; syncResponsivePanels(); });
+
+    el("mobTabSettings").addEventListener("click", () => { state.mobSection = "settings"; syncResponsivePanels(); });
+    el("mobTabPalette").addEventListener("click", () => { state.mobSection = "palette"; syncResponsivePanels(); });
+    el("mobTabCode").addEventListener("click", () => { state.mobSection = "code"; syncResponsivePanels(); });
+
+    window.addEventListener("resize", syncResponsivePanels);
+
+    function setRangeFill(inp) {
+      const min = parseFloat(inp.min || "0");
+      const max = parseFloat(inp.max || "100");
+      const val = parseFloat(inp.value);
+      const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+      inp.style.setProperty("--p", pct + "%");
+    }
+
+    const rangeMap = [["overlapRange", "overlapVal"], ["roundnessRange", "roundnessVal"], ["tolRange", "tolVal"]];
+    function syncRanges() {
+      rangeMap.forEach(([r, v]) => {
+        el(v).textContent = el(r).value;
+        setRangeFill(el(r));
+      });
+    }
+    rangeMap.forEach(([r]) => {
+      el(r).addEventListener("input", syncRanges);
+    });
+    syncRanges();
+
+    const presetButtons = ["presetClipart", "presetGradient", "presetPhoto", "presetLine"];
+    function applyPreset(activeId, p) {
+      presetButtons.forEach((id) => el(id).classList.toggle("active", id === activeId));
+      el("modelSel").value = p.model;
+      el("algoSel").value = p.algo;
+      el("overlapRange").value = p.overlap;
+      el("tolRange").value = p.tol;
+      el("minAreaNum").value = p.minArea;
+      el("deAaSel").value = p.deAa;
+      el("noiseSel").value = p.noise;
+      el("gradSel").value = p.grad;
+      el("mrfChk").checked = p.mrf;
+      syncRanges();
+      if (state.file) vectorizeFile();
+    }
+    el("presetClipart").addEventListener("click", () => applyPreset("presetClipart", { model: "clipart", algo: "overlap", overlap: 2, tol: 18, minArea: 5, deAa: "smart", noise: "off", grad: "off", mrf: true }));
+    el("presetGradient").addEventListener("click", () => applyPreset("presetGradient", { model: "photo", algo: "overlap", overlap: 2, tol: 22, minArea: 4, deAa: "off", noise: "off", grad: "on", mrf: true }));
+    el("presetPhoto").addEventListener("click", () => applyPreset("presetPhoto", { model: "photo", algo: "overlap", overlap: 2, tol: 8, minArea: 4, deAa: "off", noise: "off", grad: "off", mrf: true }));
+    el("presetLine").addEventListener("click", () => applyPreset("presetLine", { model: "drawing", algo: "overlap", overlap: 3, tol: 20, minArea: 5, deAa: "smart", noise: "off", grad: "off", mrf: true }));
+
+    document.querySelectorAll("aside select, aside input").forEach((inp) => {
+      inp.addEventListener("change", () => {
+        presetButtons.forEach((id) => el(id).classList.remove("active"));
+        if (state.file) vectorizeFile();
+      });
+    });
+
+    bindViewport(el("rasterVp"));
+    bindViewport(el("svgVp"));
+    syncThemeBtn();
+    syncResponsivePanels();
+    checkHealth();
+  </script>
+</body>
+
+</html>
