@@ -247,7 +247,20 @@ pub(crate) async fn vectorize_multipart(mut multipart: Multipart) -> Response {
     let mut image_bytes: Option<Vec<u8>> = None;
     let mut options = ApiOptions::default();
 
-    while let Ok(Some(field)) = multipart.next_field().await {
+    loop {
+        let field = match multipart.next_field().await {
+            Ok(Some(f)) => f,
+            Ok(None) => break,
+            Err(e) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(ErrorResponse {
+                        error: format!("invalid multipart stream: {e}"),
+                    }),
+                )
+                    .into_response();
+            }
+        };
         let name = field.name().unwrap_or_default().to_string();
         if name == "file" || name == "image" {
             match field.bytes().await {
@@ -263,18 +276,28 @@ pub(crate) async fn vectorize_multipart(mut multipart: Multipart) -> Response {
                 }
             }
         } else if name == "options" {
-            if let Ok(txt) = field.text().await {
-                match serde_json::from_str::<ApiOptions>(&txt) {
-                    Ok(opt) => options = opt,
-                    Err(e) => {
-                        return (
-                            StatusCode::BAD_REQUEST,
-                            Json(ErrorResponse {
-                                error: format!("invalid options JSON: {e}"),
-                            }),
-                        )
-                            .into_response();
-                    }
+            let txt = match field.text().await {
+                Ok(t) => t,
+                Err(e) => {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(ErrorResponse {
+                            error: format!("failed reading options field: {e}"),
+                        }),
+                    )
+                        .into_response();
+                }
+            };
+            match serde_json::from_str::<ApiOptions>(&txt) {
+                Ok(opt) => options = opt,
+                Err(e) => {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        Json(ErrorResponse {
+                            error: format!("invalid options JSON: {e}"),
+                        }),
+                    )
+                        .into_response();
                 }
             }
         }

@@ -285,3 +285,95 @@ fn regression_gradient_end_stops_uncompressed_and_radial_clean() {
     );
     assert!(rad_rep.rmse <= 6.0, "radial rmse={}", rad_rep.rmse);
 }
+
+#[test]
+fn regression_svg_security_empty_palette_and_edge_safety() {
+    use image::{Rgba, RgbaImage};
+    use vector_core::config::OutputSizeSpec;
+    use vector_core::curve_fit::FittedChain;
+    use vector_core::preprocess::preprocess_image;
+    use vector_core::smooth::Point2;
+    use vector_core::svg::{
+        chains_to_path_data, render_svg_document_with_options, SvgRenderOptions, VectorLayer,
+    };
+    use vector_core::vectorize_rgba;
+
+    let img = RgbaImage::from_pixel(16, 16, Rgba([20, 40, 200, 255]));
+    let mut cfg = VectorizeConfig::default();
+    cfg.output_size = Some(OutputSizeSpec {
+        width: 100.0,
+        height: 100.0,
+        unit: r#"px" onload="alert(1)"#.to_string(),
+    });
+    cfg.custom_palette = Some(Vec::new());
+    cfg.curve_error_tol = Some(f32::NAN);
+    let res = vectorize_rgba(&img, &cfg).expect("empty custom_palette + NaN tol must not panic");
+    assert!(res.document.svg.contains("&quot; onload=&quot;alert(1)"));
+    assert!(!res.document.svg.contains(r#"width="100px" onload="#));
+    assert!(!res.document.svg.contains("NaN"));
+
+    let empty_layers: Vec<VectorLayer> = Vec::new();
+    let big = render_svg_document_with_options(500_000_000, 10, &empty_layers, &SvgRenderOptions::default());
+    assert_eq!(big.viewbox, "0 0 5000000000 100");
+
+    let empty_chain = FittedChain {
+        start: Point2::new(10.0, 10.0),
+        segments: Vec::new(),
+        closed: true,
+    };
+    let (d, segs) = chains_to_path_data(&[empty_chain.clone(), empty_chain]);
+    assert_eq!(segs, 0);
+    assert!(d.is_empty(), "degenerate chains emitted unexpected path: {d}");
+
+    let zero = RgbaImage::new(0, 0);
+    let pre_zero = preprocess_image(
+        &zero,
+        &VectorizeConfig {
+            step_filter: 1,
+            ..Default::default()
+        },
+    );
+    assert_eq!((pre_zero.width, pre_zero.height), (0, 0));
+}
+
+#[test]
+fn regression_isolated_gray_shape_and_1px_rule_preserved() {
+    use image::{Rgba, RgbaImage};
+    use vector_core::vectorize_rgba;
+
+    // Isolated neutral gray square next to large black+white shapes must not be absorbed without shared edges.
+    let mut img = RgbaImage::from_pixel(300, 300, Rgba([255, 255, 255, 255]));
+    for y in 20..140 {
+        for x in 20..280 {
+            img.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+        }
+    }
+    for y in 200..216 {
+        for x in 140..156 {
+            img.put_pixel(x, y, Rgba([110, 110, 110, 255]));
+        }
+    }
+    let res = vectorize_rgba(&img, &VectorizeConfig::default()).unwrap();
+    assert!(
+        res.colors.iter().any(|g| g.fill.r > 40 && g.fill.r < 210),
+        "isolated gray square lost: {:?}",
+        res.colors
+    );
+
+    // Subtle 1px cardinal stroke (#b4b4b4 on white alongside a black rect, exercising surface_reduce tiny_crust).
+    let mut diag = RgbaImage::from_pixel(160, 160, Rgba([255, 255, 255, 255]));
+    for y in 16..56 {
+        for x in 16..64 {
+            diag.put_pixel(x, y, Rgba([0, 0, 0, 255]));
+        }
+    }
+    for x in 20..120 {
+        diag.put_pixel(x, 100, Rgba([180, 180, 180, 255]));
+    }
+    let diag_res = vectorize_rgba(&diag, &VectorizeConfig::default()).unwrap();
+    assert!(
+        diag_res.colors.iter().any(|g| g.fill.r > 120 && g.fill.r < 220),
+        "1px #b4b4b4 rule was erased: {:?}",
+        diag_res.colors
+    );
+}

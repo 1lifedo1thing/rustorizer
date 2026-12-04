@@ -144,7 +144,12 @@ fn detect_circle_with_tol(pts: &[Point2], roundness: u8, raw_grid: bool) -> Opti
         let mid_x = 0.5 * (p.x + p_next.x);
         let mid_y = 0.5 * (p.y + p_next.y);
         let mid_err = ((mid_x - cx).hypot(mid_y - cy) - r).abs();
-        if mid_err > max_allowed.max(0.065 * r) {
+        let mid_limit = if !raw_grid && r > 12.0 {
+            max_allowed.max(0.032 * r)
+        } else {
+            max_allowed.max(0.065 * r)
+        };
+        if mid_err > mid_limit {
             return None;
         }
     }
@@ -240,6 +245,21 @@ pub fn circle_to_bezier_chain(c: CircleFit, ccw_screen: bool) -> FittedChain {
     }
 }
 
+/// Fit a circle or ellipse from precomputed sub-pixel contour points using tighter tolerances.
+pub fn detect_primitive_from_pts(pts: &[Point2], roundness: u8) -> Option<FittedChain> {
+    if roundness == 0 || pts.len() < 16 {
+        return None;
+    }
+    let ccw_screen = signed_area(pts) < 0.0;
+    if let Some(c) = detect_circle_with_tol(pts, roundness, false) {
+        return Some(circle_to_bezier_chain(c, ccw_screen));
+    }
+    if let Some(e) = detect_ellipse_with_tol(pts, roundness, false) {
+        return Some(ellipse_to_bezier_chain(e, ccw_screen));
+    }
+    None
+}
+
 /// Fit a circle or ellipse directly from an unsmoothed pixel boundary chain (`GridPt`),
 /// recovering small blurry raster ovals/circles that corridor smoothing collapses into pentagons.
 pub fn detect_primitive_from_raw(raw_pts: &[GridPt], roundness: u8) -> Option<FittedChain> {
@@ -316,7 +336,7 @@ fn detect_ellipse_with_tol(pts: &[Point2], roundness: u8, raw_grid: bool) -> Opt
     }
     let rx = 2.0 * l_maj.sqrt();
     let ry = 2.0 * l_min.sqrt();
-    if !rx.is_finite() || !ry.is_finite() || ry < 3.0 || rx / ry <= 1.06 {
+    if !rx.is_finite() || !ry.is_finite() || ry < 3.0 || rx / ry <= 1.03 {
         return None;
     }
 
@@ -382,8 +402,9 @@ fn detect_ellipse_with_tol(pts: &[Point2], roundness: u8, raw_grid: bool) -> Opt
         // Verify chord midpoints stay on the ellipse so polygons/chamfered rects are never fitted.
         let p_next = pts[(i + 1) % n];
         let mid = Point2::new(0.5 * (p.x + p_next.x), 0.5 * (p.y + p_next.y));
-        let (mid_err, _, _) = ellipse_err(mid)?;
-        if mid_err > max_allowed.max(0.08 * rx) {
+        let (mid_err, mlx, mly) = ellipse_err(mid)?;
+        let local_scale = ((mlx / rx).abs() * rx).hypot((mly / ry).abs() * ry).max(ry);
+        if mid_err > max_allowed.max(0.065 * local_scale) {
             return None;
         }
     }

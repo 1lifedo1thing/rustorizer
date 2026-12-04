@@ -144,9 +144,15 @@ pub(crate) fn analyze_rgba_with_opaque(
     let mut buckets = build_5bit_histogram(rgba, opaque);
     buckets.sort_by(|a, b| b.count.cmp(&a.count));
 
+    let opaque_frac = total_opaque as f32 / n.max(1) as f32;
+    let transparent_bg = opaque_frac <= 0.55;
     let bg_color = buckets.first().map_or(Rgb8::WHITE, |b| b.mode_color);
     let bg_cnt = buckets.first().map_or(0, |b| b.count);
-    let bg_coverage = bg_cnt as f32 / total_opaque.max(1) as f32;
+    let bg_coverage = if transparent_bg {
+        1.0 - opaque_frac
+    } else {
+        bg_cnt as f32 / total_opaque.max(1) as f32
+    };
 
     let min_peak_cnt = (total_opaque / 450).max(10);
     let mut major_peaks: Vec<(Lab, f32)> = Vec::new();
@@ -493,6 +499,9 @@ pub(crate) fn analyze_rgba_with_opaque(
         let idx = y * wi + x;
         if !opaque[idx] {
             return false;
+        }
+        if transparent_bg {
+            return true;
         }
         let c = rgb_at(x, y);
         let dr = c[0] - bg_color.r as i32;

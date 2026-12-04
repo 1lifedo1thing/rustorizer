@@ -210,4 +210,46 @@ async fn multipart_vectorize_and_error_responses_work() {
     .await;
     assert_eq!(ok_status, StatusCode::OK, "{ok_body}");
     assert!(ok_body.contains(r#""svg":"#), "{ok_body}");
+
+    // Payload > 2 MiB and < 20 MiB must pass DefaultBodyLimit and reach handler validation (400 vs 413).
+    let big_b64 = "A".repeat(3 * 1024 * 1024);
+    let big_json = format!(r#"{{"image_base64":"{big_b64}"}}"#);
+    let (over_2m_status, _) = call_app(
+        &mut app,
+        Request::builder()
+            .method("POST")
+            .uri("/v1/vectorize/json")
+            .header("content-type", "application/json")
+            .body(Body::from(big_json))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(over_2m_status, StatusCode::BAD_REQUEST);
+
+    // Truncated multipart options stream after valid file field must reject with 400 instead of 200 defaults.
+    let mut corrupt_mp = Vec::new();
+    corrupt_mp.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    corrupt_mp.extend_from_slice(&png_bytes);
+    corrupt_mp.extend_from_slice(
+        format!("\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"options\"\r\n\r\n{{\"format\":\"svg\",\"bad\":").as_bytes(),
+    );
+    let (corrupt_status, _) = call_app(
+        &mut app,
+        Request::builder()
+            .method("POST")
+            .uri("/v1/vectorize")
+            .header(
+                "content-type",
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(corrupt_mp))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(corrupt_status, StatusCode::BAD_REQUEST);
 }

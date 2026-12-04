@@ -2,6 +2,7 @@ mod models;
 mod routes;
 
 use axum::{
+    extract::DefaultBodyLimit,
     routing::{get, post},
     Router,
 };
@@ -16,6 +17,7 @@ pub fn build_router() -> Router {
         .route("/v1/vectorize", post(routes::vectorize_multipart))
         .route("/v1/vectorize/json", post(routes::vectorize_json))
         .route("/v1/palettes", post(routes::palettes_json))
+        .layer(DefaultBodyLimit::max(20 * 1024 * 1024))
         .layer(RequestBodyLimitLayer::new(20 * 1024 * 1024))
         .layer(CorsLayer::permissive())
 }

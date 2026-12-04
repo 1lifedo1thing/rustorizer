@@ -10,6 +10,7 @@ pub struct PreprocessedImage {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    pub orig_rgba: Vec<u8>,
     pub opaque: Vec<bool>,
 }
 
@@ -48,6 +49,7 @@ pub fn preprocess_image_with_detection(
 
     let n = (width * height) as usize;
     let mut opaque = vec![true; n];
+    let orig_rgba = rgba.clone();
 
     for i in 0..n {
         let off = i * 4;
@@ -127,7 +129,7 @@ pub fn preprocess_image_with_detection(
 
     let grad_mode = cfg.resolved_gradient_fit();
     let skip_whole_for_grad_or_photo = matches!(cfg.model, Model::Photo)
-        || (grad_mode == GradientFit::On
+        || (grad_mode != GradientFit::Off
             && eff_det.is_some_and(|d| {
                 matches!(d.category, ImageCategory::Gradient | ImageCategory::MeshGradient)
             }));
@@ -193,6 +195,7 @@ pub fn preprocess_image_with_detection(
         width,
         height,
         rgba,
+        orig_rgba,
         opaque,
     }
 }
@@ -374,33 +377,45 @@ fn remove_border_background(
 }
 
 fn box_downscale(rgba: &[u8], w: u32, h: u32, factor: u32) -> (u32, u32, Vec<u8>) {
+    if w == 0 || h == 0 || factor <= 1 {
+        return (w, h, rgba.to_vec());
+    }
     let nw = (w / factor).max(1);
     let nh = (h / factor).max(1);
     let mut out = vec![0u8; (nw * nh * 4) as usize];
     for ny in 0..nh {
         for nx in 0..nw {
-            let mut sr = 0u32;
-            let mut sg = 0u32;
-            let mut sb = 0u32;
+            let mut sr = 0.0f32;
+            let mut sg = 0.0f32;
+            let mut sb = 0.0f32;
             let mut sa = 0u32;
+            let mut wsum = 0.0f32;
             let mut cnt = 0u32;
             for dy in 0..factor {
                 for dx in 0..factor {
                     let sx = (nx * factor + dx).min(w - 1);
                     let sy = (ny * factor + dy).min(h - 1);
                     let off = ((sy * w + sx) * 4) as usize;
-                    sr += rgba[off] as u32;
-                    sg += rgba[off + 1] as u32;
-                    sb += rgba[off + 2] as u32;
-                    sa += rgba[off + 3] as u32;
+                    let a = rgba[off + 3] as u32;
+                    sa += a;
                     cnt += 1;
+                    if a > 0 {
+                        let aw = a as f32 / 255.0;
+                        sr += crate::color::srgb_to_linear(rgba[off]) * aw;
+                        sg += crate::color::srgb_to_linear(rgba[off + 1]) * aw;
+                        sb += crate::color::srgb_to_linear(rgba[off + 2]) * aw;
+                        wsum += aw;
+                    }
                 }
             }
             let doff = ((ny * nw + nx) * 4) as usize;
-            out[doff] = (sr / cnt) as u8;
-            out[doff + 1] = (sg / cnt) as u8;
-            out[doff + 2] = (sb / cnt) as u8;
-            out[doff + 3] = (sa / cnt) as u8;
+            let avg_a = (sa / cnt) as u8;
+            if wsum > 1e-6 && avg_a > 0 {
+                out[doff] = crate::color::linear_to_srgb(sr / wsum);
+                out[doff + 1] = crate::color::linear_to_srgb(sg / wsum);
+                out[doff + 2] = crate::color::linear_to_srgb(sb / wsum);
+            }
+            out[doff + 3] = avg_a;
         }
     }
     (nw, nh, out)

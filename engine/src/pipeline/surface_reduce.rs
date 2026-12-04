@@ -49,7 +49,7 @@ pub(crate) fn extract_surface_palette(
         }
         if exact.len() <= 36 {
             let mut cols: Vec<(Rgb8, u32)> = exact.into_values().collect();
-            cols.sort_by(|a, b| b.1.cmp(&a.1));
+            cols.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_u32().cmp(&b.0.to_u32())));
             return cols.into_iter().map(|(c, _)| c).collect();
         }
     }
@@ -257,7 +257,11 @@ pub(crate) fn absorb_spatial_fringes_and_refine_fills(
             }
         }
 
+        let track_diag = groups
+            .iter()
+            .any(|g| g.area_pct < 0.40 && g.pixel_count < max_minor_px);
         let mut interior_cnt = vec![0u32; g_cur];
+        let mut conn8_cnt = if track_diag { vec![0u32; g_cur] } else { Vec::new() };
         let mut adj: Vec<HashMap<usize, u32>> = vec![HashMap::new(); g_cur];
 
         for y in 0..hi {
@@ -288,6 +292,26 @@ pub(crate) fn absorb_spatial_fringes_and_refine_fills(
                     }
                     if same >= 3 {
                         interior_cnt[gi] += 1;
+                    }
+                    if track_diag && groups[gi].area_pct < 0.40 && groups[gi].pixel_count < max_minor_px {
+                        if same >= 2 {
+                            conn8_cnt[gi] += 1;
+                        } else {
+                            let mut diag_same = 0u8;
+                            for dg_opt in [
+                                px_group[idx - wi - 1],
+                                px_group[idx - wi + 1],
+                                px_group[idx + wi - 1],
+                                px_group[idx + wi + 1],
+                            ] {
+                                if dg_opt == Some(gi) {
+                                    diag_same += 1;
+                                }
+                            }
+                            if same + diag_same >= 2 {
+                                conn8_cnt[gi] += 1;
+                            }
+                        }
                     }
                 } else {
                     let mut same = 0u8;
@@ -325,7 +349,7 @@ pub(crate) fn absorb_spatial_fringes_and_refine_fills(
                 continue;
             }
             let mut nbr_list: Vec<(usize, u32)> = adj[gi].iter().map(|(&k, &v)| (k, v)).collect();
-            nbr_list.sort_by(|a, b| b.1.cmp(&a.1));
+            nbr_list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             if nbr_list.is_empty() {
                 continue;
             }
@@ -418,11 +442,20 @@ pub(crate) fn absorb_spatial_fringes_and_refine_fills(
                     target = Some(nk);
                 } else if groups[n1].pixel_count > groups[gi].pixel_count {
                     let de_n1 = ciede2000(g_lab, groups[n1].fill.to_lab());
-                    let tiny_crust = groups[gi].area_pct < 0.40
+                    let conn8_frac = if track_diag {
+                        conn8_cnt[gi] as f32 / groups[gi].pixel_count.max(1) as f32
+                    } else {
+                        0.0
+                    };
+                    let is_thin_stroke = groups[gi].pixel_count >= 12
+                        && conn8_frac >= 0.78
+                        && n1_border * 20 >= total_border * 19;
+                    let tiny_crust = !is_thin_stroke
+                        && groups[gi].area_pct < 0.40
                         && core_frac < 0.18
                         && n1_border * 2 >= total_border
                         && de_n1 <= 24.0;
-                    let noisy_patch = core_frac < 0.35 && de_n1 <= merge_de * 1.45;
+                    let noisy_patch = !is_thin_stroke && core_frac < 0.35 && de_n1 <= merge_de * 1.45;
                     if tiny_crust || noisy_patch {
                         target = Some(n1);
                     }
@@ -527,9 +560,15 @@ pub(crate) fn refine_group_fills_from_interior(
 
     for (gi, g) in groups.iter_mut().enumerate() {
         let pick = if !interior_modes[gi].is_empty() {
-            interior_modes[gi].values().max_by_key(|v| v.1).map(|v| v.0)
+            interior_modes[gi]
+                .values()
+                .max_by_key(|v| (v.1, std::cmp::Reverse(v.0.to_u32())))
+                .map(|v| v.0)
         } else {
-            all_modes[gi].values().max_by_key(|v| v.1).map(|v| v.0)
+            all_modes[gi]
+                .values()
+                .max_by_key(|v| (v.1, std::cmp::Reverse(v.0.to_u32())))
+                .map(|v| v.0)
         };
         if let Some(best_c) = pick {
             if ciede2000(best_c.to_lab(), g.fill.to_lab()) <= 5.0 {
@@ -548,32 +587,49 @@ pub(crate) fn merge_duplicate_fill_groups(
         return;
     }
     let g_len = groups.len();
+    let labs: Vec<Lab> = groups.iter().map(|g| g.fill.to_lab()).collect();
+    let mut order: Vec<usize> = (0..g_len).collect();
+    order.sort_by(|&a, &b| {
+        groups[a]
+            .pixel_count
+            .cmp(&groups[b].pixel_count)
+            .then_with(|| groups[a].fill.to_u32().cmp(&groups[b].fill.to_u32()))
+    });
+
     let mut remap: Vec<usize> = (0..g_len).collect();
-    for i in 0..g_len {
-        for j in 0..i {
-            if remap[j] != j {
+    for i in order {
+        let mut best: Option<(usize, f32)> = None;
+        for j in 0..g_len {
+            if j == i || remap[j] != j {
+                continue;
+            }
+            let i_key = (groups[i].pixel_count, std::cmp::Reverse(groups[i].fill.to_u32()), std::cmp::Reverse(i));
+            let j_key = (groups[j].pixel_count, std::cmp::Reverse(groups[j].fill.to_u32()), std::cmp::Reverse(j));
+            if j_key <= i_key {
                 continue;
             }
             let same_hex = groups[i].fill == groups[j].fill;
-            let small_idx = if groups[i].pixel_count < groups[j].pixel_count { i } else { j };
-            let big_idx = if small_idx == i { j } else { i };
-            let minor_dup_cap = if groups[small_idx].area_pct < 1.8
-                && groups[big_idx].pixel_count >= groups[small_idx].pixel_count * 4
+            let minor_dup_cap = if groups[i].area_pct < 1.8
+                && groups[j].pixel_count >= groups[i].pixel_count * 4
+            {
+                (merge_de * 1.35).max(2.6)
+            } else if groups[i].area_pct < 6.0
+                && groups[j].pixel_count >= groups[i].pixel_count * 8
+                && groups[i].fill.sq_dist_rgb(groups[j].fill) <= 49.0
             {
                 (merge_de * 1.35).max(2.6)
             } else {
                 (merge_de * 0.65).min(1.6)
             };
-            let near_fill = ciede2000(groups[i].fill.to_lab(), groups[j].fill.to_lab())
-                <= minor_dup_cap;
-            if same_hex || near_fill {
-                if groups[j].pixel_count >= groups[i].pixel_count {
-                    remap[i] = j;
-                } else {
-                    remap[j] = i;
+            let de = if same_hex { 0.0 } else { ciede2000(labs[i], labs[j]) };
+            if same_hex || de <= minor_dup_cap {
+                if best.map_or(true, |(_, bde)| de < bde) {
+                    best = Some((j, de));
                 }
-                break;
             }
+        }
+        if let Some((target, _)) = best {
+            remap[i] = target;
         }
     }
     if !remap.iter().enumerate().any(|(i, &r)| i != r) {

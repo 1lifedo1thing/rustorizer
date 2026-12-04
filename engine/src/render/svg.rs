@@ -112,9 +112,16 @@ pub fn chains_to_path_data(chains: &[FittedChain]) -> (String, usize) {
     let mut cur_y = 0i64;
     let mut seg_count = 0usize;
 
-    for (idx, chain) in chains.iter().enumerate() {
+    for chain in chains {
+        if chain.segments.is_empty() {
+            continue;
+        }
         let (sx, sy) = to_10x(chain.start);
-        if idx == 0 {
+        let start_len = d.len();
+        let prev_x = cur_x;
+        let prev_y = cur_y;
+        let prev_segs = seg_count;
+        if d.is_empty() {
             let _ = write!(d, "M{} {}", sx, sy);
         } else {
             let _ = write!(d, " m{} {}", sx - cur_x, sy - cur_y);
@@ -167,6 +174,12 @@ pub fn chains_to_path_data(chains: &[FittedChain]) -> (String, usize) {
                 }
             }
         }
+        if seg_count == prev_segs {
+            d.truncate(start_len);
+            cur_x = prev_x;
+            cur_y = prev_y;
+            continue;
+        }
         if chain.closed {
             d.push('z');
             cur_x = sx;
@@ -175,6 +188,22 @@ pub fn chains_to_path_data(chains: &[FittedChain]) -> (String, usize) {
     }
 
     (d, seg_count)
+}
+
+fn escape_xml_attr(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\'' => out.push_str("&apos;"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 pub fn render_svg_document(width: u32, height: u32, layers: &[VectorLayer]) -> VectorDocument {
@@ -187,14 +216,16 @@ pub fn render_svg_document_with_options(
     layers: &[VectorLayer],
     opts: &SvgRenderOptions,
 ) -> VectorDocument {
-    let viewbox = format!("0 0 {} {}", width * 10, height * 10);
+    let viewbox = format!("0 0 {} {}", u64::from(width) * 10, u64::from(height) * 10);
     let (w_attr, h_attr) = match &opts.output_size {
-        Some(spec) if !spec.unit.is_empty() && spec.unit != "px" => (
-            format!("{}{}", spec.width, spec.unit),
-            format!("{}{}", spec.height, spec.unit),
-        ),
-        Some(spec) => (format!("{}", spec.width), format!("{}", spec.height)),
-        None => (width.to_string(), height.to_string()),
+        Some(spec) if spec.width.is_finite() && spec.height.is_finite() && !spec.unit.is_empty() && spec.unit != "px" => {
+            let unit = escape_xml_attr(&spec.unit);
+            (format!("{}{}", spec.width, unit), format!("{}{}", spec.height, unit))
+        }
+        Some(spec) if spec.width.is_finite() && spec.height.is_finite() => {
+            (format!("{}", spec.width), format!("{}", spec.height))
+        }
+        None | Some(_) => (width.to_string(), height.to_string()),
     };
 
     let mut svg = String::with_capacity(2048);
@@ -221,10 +252,11 @@ pub fn render_svg_document_with_options(
         all_grads.sort_by(|a, b| a.id.cmp(&b.id));
         all_grads.dedup_by(|a, b| a.id == b.id);
         for g in all_grads {
+            let gid = escape_xml_attr(&g.id);
             let _ = writeln!(
                 svg,
                 r#"    <linearGradient id="{}" gradientUnits="userSpaceOnUse" x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}">"#,
-                g.id, g.x1_10x, g.y1_10x, g.x2_10x, g.y2_10x
+                gid, g.x1_10x, g.y1_10x, g.x2_10x, g.y2_10x
             );
             for &(pct, col) in &g.stops {
                 let _ = writeln!(
@@ -245,10 +277,11 @@ pub fn render_svg_document_with_options(
         all_radial.sort_by(|a, b| a.id.cmp(&b.id));
         all_radial.dedup_by(|a, b| a.id == b.id);
         for g in all_radial {
+            let gid = escape_xml_attr(&g.id);
             let _ = writeln!(
                 svg,
                 r#"    <radialGradient id="{}" gradientUnits="userSpaceOnUse" cx="{:.1}" cy="{:.1}" r="{:.1}">"#,
-                g.id, g.cx_10x, g.cy_10x, g.r_10x
+                gid, g.cx_10x, g.cy_10x, g.r_10x
             );
             for &(pct, col) in &g.stops {
                 let _ = writeln!(
@@ -263,16 +296,21 @@ pub fn render_svg_document_with_options(
         let mut mesh_defs: Vec<&MeshGradientLayer> = opts.mesh_layers.values().collect();
         mesh_defs.sort_by(|a, b| a.id.cmp(&b.id));
         for mesh in mesh_defs {
+            let mid = escape_xml_attr(&mesh.id);
             let (x0, y0, x1, y1) = mesh.bbox_10x;
             let mw = (x1 - x0).max(1.0);
             let mh = (y1 - y0).max(1.0);
             let _ = writeln!(
                 svg,
                 r#"    <mask id="mask_{}" maskUnits="userSpaceOnUse" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" style="mask-type:alpha">"#,
-                mesh.id, x0, y0, mw, mh
+                mid, x0, y0, mw, mh
             );
             for d in &mesh.mask_paths {
-                let _ = writeln!(svg, r##"      <path fill="#ffffff" fill-rule="evenodd" d="{}"/>"##, d);
+                let _ = writeln!(
+                    svg,
+                    r##"      <path fill="#ffffff" fill-rule="evenodd" d="{}"/>"##,
+                    escape_xml_attr(d)
+                );
             }
             svg.push_str("    </mask>\n");
 
@@ -281,7 +319,7 @@ pub fn render_svg_document_with_options(
                 let _ = writeln!(
                     svg,
                     r#"    <filter id="f_broad_{}" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">"#,
-                    mesh.id,
+                    mid,
                     x0 - pad,
                     y0 - pad,
                     mw + pad * 2.0,
@@ -317,7 +355,7 @@ pub fn render_svg_document_with_options(
                 let _ = writeln!(
                     svg,
                     r#"    <filter id="f_detail_{}" x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">"#,
-                    mesh.id,
+                    mid,
                     x0 - pad,
                     y0 - pad,
                     mw + pad * 2.0,
@@ -335,15 +373,17 @@ pub fn render_svg_document_with_options(
     }
 
     let write_mesh_group = |svg: &mut String, elem_id: &str, mesh: &MeshGradientLayer, indent: &str| {
+        let mid = escape_xml_attr(&mesh.id);
+        let eid = escape_xml_attr(elem_id);
         let (x0, y0, x1, y1) = mesh.bbox_10x;
         let mw = (x1 - x0).max(1.0);
         let mh = (y1 - y0).max(1.0);
-        let _ = writeln!(svg, r#"{indent}<g id="{}" mask="url(#mask_{})">"#, elem_id, mesh.id);
+        let _ = writeln!(svg, r#"{indent}<g id="{}" mask="url(#mask_{})">"#, eid, mid);
         let base_fill_attr = mesh
             .base_grad
             .as_ref()
-            .map(|g| format!("url(#{})", g.id))
-            .or_else(|| mesh.base_radial.as_ref().map(|g| format!("url(#{})", g.id)))
+            .map(|g| format!("url(#{})", escape_xml_attr(&g.id)))
+            .or_else(|| mesh.base_radial.as_ref().map(|g| format!("url(#{})", escape_xml_attr(&g.id))))
             .unwrap_or_else(|| mesh.base_fill.to_hex());
         let _ = writeln!(
             svg,
@@ -351,7 +391,7 @@ pub fn render_svg_document_with_options(
             x0, y0, mw, mh, base_fill_attr
         );
         if !mesh.broad_blobs.is_empty() {
-            let _ = writeln!(svg, r#"{indent}  <g filter="url(#f_broad_{})">"#, mesh.id);
+            let _ = writeln!(svg, r#"{indent}  <g filter="url(#f_broad_{})">"#, mid);
             for blob in &mesh.broad_blobs {
                 let op_attr = if (blob.opacity - 1.0).abs() > 0.01 {
                     format!(r#" fill-opacity="{:.2}""#, blob.opacity)
@@ -364,14 +404,14 @@ pub fn render_svg_document_with_options(
                         r#"{indent}    <path fill="{}"{} d="{}"/>"#,
                         blob.color.to_hex(),
                         op_attr,
-                        d
+                        escape_xml_attr(d)
                     );
                 }
             }
             let _ = writeln!(svg, "{indent}  </g>");
         }
         if !mesh.detail_blobs.is_empty() {
-            let _ = writeln!(svg, r#"{indent}  <g filter="url(#f_detail_{})">"#, mesh.id);
+            let _ = writeln!(svg, r#"{indent}  <g filter="url(#f_detail_{})">"#, mid);
             for blob in &mesh.detail_blobs {
                 let op_attr = if (blob.opacity - 1.0).abs() > 0.01 {
                     format!(r#" fill-opacity="{:.2}""#, blob.opacity)
@@ -384,7 +424,7 @@ pub fn render_svg_document_with_options(
                         r#"{indent}    <path fill="{}"{} d="{}"/>"#,
                         blob.color.to_hex(),
                         op_attr,
-                        d
+                        escape_xml_attr(d)
                     );
                 }
             }
@@ -404,16 +444,18 @@ pub fn render_svg_document_with_options(
         let fill_attr = if pbn_mode {
             "none".to_string()
         } else if let Some(grad) = opts.gradients.get(&layer.id) {
-            format!("url(#{})", grad.id)
+            format!("url(#{})", escape_xml_attr(&grad.id))
         } else if let Some(grad) = opts.radial_gradients.get(&layer.id) {
-            format!("url(#{})", grad.id)
+            format!("url(#{})", escape_xml_attr(&grad.id))
         } else {
             layer.fill.map_or_else(|| "none".to_string(), |c| c.to_hex())
         };
 
         let mut group_attrs = format!(
             r#"  <g id="{}" fill="{}" fill-rule="{}""#,
-            layer.id, fill_attr, layer.fill_rule
+            escape_xml_attr(&layer.id),
+            fill_attr,
+            escape_xml_attr(&layer.fill_rule)
         );
         if let Some(&op) = opts.layer_opacities.get(&layer.id) {
             if !pbn_mode && (op - 1.0).abs() > 0.01 {
@@ -457,19 +499,27 @@ pub fn render_svg_document_with_options(
             };
             if opts.emit_circle_primitives {
                 if let Some(&(cx, cy, r)) = opts.circle_paths.get(&p.id) {
-                    let _ = writeln!(
-                        svg,
-                        r#"    <circle id="{}"{} cx="{:.1}" cy="{:.1}" r="{:.1}"/>"#,
-                        p.id,
-                        path_fill_attr,
-                        cx * 10.0,
-                        cy * 10.0,
-                        r * 10.0
-                    );
-                    continue;
+                    if cx.is_finite() && cy.is_finite() && r.is_finite() {
+                        let _ = writeln!(
+                            svg,
+                            r#"    <circle id="{}"{} cx="{:.1}" cy="{:.1}" r="{:.1}"/>"#,
+                            escape_xml_attr(&p.id),
+                            path_fill_attr,
+                            cx * 10.0,
+                            cy * 10.0,
+                            r * 10.0
+                        );
+                        continue;
+                    }
                 }
             }
-            let _ = writeln!(svg, r#"    <path id="{}"{} d="{}"/>"#, p.id, path_fill_attr, p.d);
+            let _ = writeln!(
+                svg,
+                r#"    <path id="{}"{} d="{}"/>"#,
+                escape_xml_attr(&p.id),
+                path_fill_attr,
+                escape_xml_attr(&p.d)
+            );
         }
         let _ = writeln!(svg, "  </g>");
     }
@@ -477,9 +527,13 @@ pub fn render_svg_document_with_options(
     if !opts.paint_by_numbers.is_empty() {
         svg.push_str("  <g id=\"paintbynumberslabels\">\n");
         for lbl in &opts.paint_by_numbers {
+            if !lbl.x.is_finite() || !lbl.y.is_finite() {
+                continue;
+            }
             let c_hex = format!("#{:02x}{:02x}{:02x}", lbl.luma, lbl.luma, lbl.luma);
             let stroke_hex = if lbl.luma < 128 { "#ffffff" } else { "#000000" };
-            let font_size = (lbl.radius * 8.0).clamp(40.0, 280.0);
+            let raw_r = if lbl.radius.is_finite() { lbl.radius } else { 5.0 };
+            let font_size = (raw_r * 8.0).clamp(40.0, 280.0);
             let sw = font_size / 50.0;
             let _ = writeln!(
                 svg,
@@ -511,11 +565,14 @@ pub fn render_svg_document_with_options(
     }
 }
 
-/// Ported from `CmpOutputSvg.svgRemoveDuplicates` (`bundle.js` L2981-3036).
+/// Remove duplicate paths that share identical layer paint and path data (`d`).
 pub fn deduplicate_layer_paths(layers: &mut [VectorLayer]) {
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<(Option<u32>, Option<u32>, Option<u32>, String)> = HashSet::new();
     for layer in layers.iter_mut().rev() {
-        layer.paths.retain(|p| seen.insert(p.id.clone()));
+        let f = layer.fill.map(|c| c.to_u32());
+        let s = layer.stroke.map(|c| c.to_u32());
+        let sw = layer.stroke_width_10x;
+        layer.paths.retain(|p| seen.insert((f, s, sw, p.d.clone())));
     }
 }
 

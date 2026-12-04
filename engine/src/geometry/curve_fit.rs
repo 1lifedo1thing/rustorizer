@@ -204,9 +204,35 @@ fn fit_closed_loop_potrace(
     }
 
     let alpha_max = alpha_max_for_roundness(roundness);
-    let mut mids = Vec::with_capacity(n);
+    let mut mids_exit = Vec::with_capacity(n);
+    let mut mids_entry = Vec::with_capacity(n);
     for i in 0..n {
-        mids.push(lerp_pt(pts[i], pts[(i + 1) % n], 0.5));
+        let p_prev = pts[(i + n - 1) % n];
+        let a = pts[i];
+        let b = pts[(i + 1) % n];
+        let p_after = pts[(i + 2) % n];
+        let len = a.dist(b);
+        let prev_len = a.dist(p_prev);
+        let next_len = b.dist(p_after);
+        let mut t_start = 0.5 * len;
+        let mut t_end = 0.5 * len;
+        if len >= 14.0 {
+            if prev_len < 0.45 * len {
+                t_start = t_start.min((prev_len * 1.15).clamp(2.0, 16.5));
+            }
+            if next_len < 0.45 * len {
+                t_end = t_end.min((next_len * 1.15).clamp(2.0, 16.5));
+            }
+            if t_start + t_end > len {
+                let s = 0.5 * len;
+                t_start = s;
+                t_end = s;
+            }
+        }
+        let u0 = if len > 1e-9 { t_start / len } else { 0.5 };
+        let u1 = if len > 1e-9 { (len - t_end) / len } else { 0.5 };
+        mids_exit.push(lerp_pt(a, b, u0));
+        mids_entry.push(lerp_pt(a, b, u1));
     }
 
     let mut cum = Vec::with_capacity(n + 1);
@@ -240,8 +266,8 @@ fn fit_closed_loop_potrace(
         let p_prev = pts[(i + n - 1) % n];
         let p_cur = pts[i];
         let p_next = pts[(i + 1) % n];
-        let m_prev = mids[(i + n - 1) % n];
-        let m_next = mids[i];
+        let m_prev = mids_entry[(i + n - 1) % n];
+        let m_next = mids_exit[i];
 
         let d = dist_point_to_line(p_cur, m_prev, m_next);
         let alpha = if d > 1e-9 {
@@ -314,10 +340,16 @@ fn fit_closed_loop_potrace(
                 is_corner: false,
             });
         }
+        if m_next.dist(mids_entry[i]) > 1e-4 {
+            pieces.push(Piece {
+                seg: PathSegment::Line { to: mids_entry[i] },
+                is_corner: false,
+            });
+        }
     }
 
     // Rotate so start sits on a sharp corner if one exists (keeps straight rectangle edges intact).
-    let mut start_pt = mids[n - 1];
+    let mut start_pt = mids_entry[n - 1];
     let mut ordered: Vec<PathSegment> = Vec::with_capacity(pieces.len());
 
     if let Some(first_corner_pos) = pieces.iter().position(|p| p.is_corner) {
@@ -384,7 +416,7 @@ fn fit_closed_loop_potrace(
         }
     }
 
-    let has_long_straight = (0..n).any(|i| pts[i].dist(pts[(i + 1) % n]) >= 30.0);
+    let has_long_straight = (0..n).any(|i| pts[i].dist(pts[(i + 1) % n]) >= 14.0);
     if !any_corner && !has_long_straight && n >= 6 && best_chain.segments.len() > 6 {
         if let Some(smooth_chain) = try_fit_closed_smooth(pts, err_tol) {
             let smooth_clean = straighten_chain(smooth_chain, straight_tol, line_merge_tol);
@@ -414,25 +446,78 @@ fn fit_open_chain_potrace(
     }
 
     let alpha_max = alpha_max_for_roundness(roundness);
-    let mut mids = Vec::with_capacity(n - 1);
+    let mut mids_exit = Vec::with_capacity(n - 1);
+    let mut mids_entry = Vec::with_capacity(n - 1);
     for i in 0..(n - 1) {
-        mids.push(lerp_pt(pts[i], pts[i + 1], 0.5));
+        let a = pts[i];
+        let b = pts[i + 1];
+        let len = a.dist(b);
+        let mut t_start = 0.5 * len;
+        let mut t_end = 0.5 * len;
+        if len >= 14.0 {
+            if i > 0 {
+                let pl = a.dist(pts[i - 1]);
+                if pl < 0.45 * len {
+                    t_start = t_start.min((pl * 1.15).clamp(2.0, 16.5));
+                }
+            }
+            if i + 2 < n {
+                let nl = b.dist(pts[i + 2]);
+                if nl < 0.45 * len {
+                    t_end = t_end.min((nl * 1.15).clamp(2.0, 16.5));
+                }
+            }
+            if t_start + t_end > len {
+                let s = 0.5 * len;
+                t_start = s;
+                t_end = s;
+            }
+        }
+        let u0 = if len > 1e-9 { t_start / len } else { 0.5 };
+        let u1 = if len > 1e-9 { (len - t_end) / len } else { 0.5 };
+        mids_exit.push(lerp_pt(a, b, u0));
+        mids_entry.push(lerp_pt(a, b, u1));
     }
 
-    let mut segs: Vec<PathSegment> = Vec::with_capacity(n);
-    // Start at `pts[0]` and go to `mids[0]`.
+    let mut segs: Vec<PathSegment> = Vec::with_capacity(n * 2);
     let mut prev_pt = pts[0];
-    if prev_pt.dist(mids[0]) > 1e-6 {
-        segs.push(PathSegment::Line { to: mids[0] });
-        prev_pt = mids[0];
+    let mut start_smooth = false;
+    if n >= 3 && pts[0].dist(pts[1]) < 16.0 {
+        let d0 = pts[1].dist(pts[0]);
+        let d1 = pts[2].dist(pts[1]);
+        if d0 > 1e-6 && d1 > 1e-6 {
+            let cos0 = ((pts[1].x - pts[0].x) * (pts[2].x - pts[1].x)
+                + (pts[1].y - pts[0].y) * (pts[2].y - pts[1].y))
+                / (d0 * d1);
+            if cos0 > 0.34 {
+                start_smooth = true;
+            }
+        }
+    }
+    if !start_smooth && prev_pt.dist(mids_entry[0]) > 1e-6 {
+        segs.push(PathSegment::Line { to: mids_entry[0] });
+        prev_pt = mids_entry[0];
     }
 
     for i in 1..(n - 1) {
         let p_prev = pts[i - 1];
         let p_cur = pts[i];
         let p_next = pts[i + 1];
-        let m_prev = mids[i - 1];
-        let m_next = mids[i];
+        let m_prev = if i == 1 && start_smooth { pts[0] } else { mids_entry[i - 1] };
+        let is_last_smooth = i == n - 2
+            && n >= 3
+            && p_next.dist(p_cur) < 16.0
+            && {
+                let d0 = p_cur.dist(p_prev);
+                let d1 = p_next.dist(p_cur);
+                d0 > 1e-6
+                    && d1 > 1e-6
+                    && ((p_cur.x - p_prev.x) * (p_next.x - p_cur.x)
+                        + (p_cur.y - p_prev.y) * (p_next.y - p_cur.y))
+                        / (d0 * d1)
+                        > 0.34
+            };
+        let m_next = if is_last_smooth { p_next } else { mids_exit[i] };
         let d = dist_point_to_line(p_cur, m_prev, m_next);
         let alpha = if d > 1e-9 {
             (4.0 / 3.0) * (1.0 - 0.5 / d)
@@ -455,7 +540,11 @@ fn fit_open_chain_potrace(
             alpha >= alpha_max && !short_smooth_fillet && (l1.min(l2) <= 4.5 || cos_turn < 0.25);
 
         if long_sharp || alpha_corner {
-            if dist_point_to_line(prev_pt, prev_pt, p_cur) >= 0.0 {
+            if i == 1 && start_smooth && prev_pt.dist(mids_entry[0]) > 1e-6 {
+                segs.push(PathSegment::Line { to: mids_entry[0] });
+                prev_pt = mids_entry[0];
+            }
+            if prev_pt.dist(p_cur) > 1e-6 {
                 segs.push(PathSegment::Line { to: p_cur });
             }
             segs.push(PathSegment::Line { to: m_next });
@@ -466,6 +555,10 @@ fn fit_open_chain_potrace(
             segs.push(PathSegment::Cubic { c1, c2, to: m_next });
         }
         prev_pt = m_next;
+        if !is_last_smooth && m_next.dist(mids_entry[i]) > 1e-4 {
+            segs.push(PathSegment::Line { to: mids_entry[i] });
+            prev_pt = mids_entry[i];
+        }
     }
 
     if prev_pt.dist(pts[n - 1]) > 1e-6 {
@@ -751,8 +844,8 @@ fn fit_cubic_subchain(
     let (mut p0, mut p1, mut p2, mut p3) = generate_cubic(pts, &u, t_left, t_right);
     let (mut err, mut split) = max_fit_error(p0, p1, p2, p3, pts, &u);
 
-    if err > err_tol && err < err_tol * 4.0 {
-        for _ in 0..3 {
+    if err > err_tol && err < err_tol * 12.0 {
+        for _ in 0..4 {
             newton_raphson_reparam(p0, p1, p2, p3, pts, &mut u);
             (p0, p1, p2, p3) = generate_cubic(pts, &u, t_left, t_right);
             (err, split) = max_fit_error(p0, p1, p2, p3, pts, &u);

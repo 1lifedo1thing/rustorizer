@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::color::ciede2000;
 use crate::quantize::{ColorGroup, QuantizedImage};
@@ -200,12 +200,15 @@ fn prune_small_regions(
         let mut best_target: Option<(u32, u32, f32)> = None;
         let cur_group = region_group[cur as usize];
 
-        let neighbors: Vec<(u32, u32)> = adj[cur as usize].iter().map(|(&k, &v)| (k, v)).collect();
-        for (nbr, edge_len) in neighbors {
+        let raw_neighbors: Vec<(u32, u32)> = adj[cur as usize].iter().map(|(&k, &v)| (k, v)).collect();
+        let mut collapsed: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
+        for (nbr, edge_len) in raw_neighbors {
             let nr = remap.find(nbr);
-            if nr == cur {
-                continue;
+            if nr != cur {
+                *collapsed.entry(nr).or_insert(0) += edge_len;
             }
+        }
+        for (nr, edge_len) in collapsed {
             let is_opaque = nr != 0;
             let score_len = if is_opaque { edge_len + 1_000_000 } else { edge_len };
             let neg_de = match (cur_group, region_group[nr as usize]) {
@@ -214,7 +217,10 @@ fn prune_small_regions(
             };
             let better = match best_target {
                 None => true,
-                Some((_, bl, bde)) => score_len > bl || (score_len == bl && neg_de > bde),
+                Some((bnr, bl, bde)) => {
+                    score_len > bl
+                        || (score_len == bl && (neg_de > bde || (neg_de == bde && nr < bnr)))
+                }
             };
             if better {
                 best_target = Some((nr, score_len, neg_de));
@@ -228,12 +234,16 @@ fn prune_small_regions(
             }
             area[cur as usize] = 0;
             let old_adj = std::mem::take(&mut adj[cur as usize]);
-            if target != 0 {
-                for (k, v) in old_adj {
-                    let kr = remap.find(k);
-                    if kr != target {
-                        *adj[target as usize].entry(kr).or_insert(0) += v;
+            for (k, v) in old_adj {
+                let kr = remap.find(k);
+                if kr != cur && kr != 0 {
+                    adj[kr as usize].remove(&cur);
+                    if target != 0 && kr != target {
+                        *adj[kr as usize].entry(target).or_insert(0) += v;
                     }
+                }
+                if target != 0 && kr != target {
+                    *adj[target as usize].entry(kr).or_insert(0) += v;
                 }
             }
         }
@@ -501,7 +511,6 @@ pub fn extract_planar_arcs(
         }
     }
 
-    let mut seen_check: HashSet<usize> = HashSet::new();
     for start_e in 0..edges.len() {
         if used[start_e] {
             continue;
@@ -511,7 +520,6 @@ pub fn extract_planar_arcs(
         let start_v = e0.u;
         let mut cur_v = e0.v;
         let mut pts = vec![GridPt::new((start_v % vw) as i32, (start_v / vw) as i32)];
-        seen_check.clear();
 
         while cur_v != start_v {
             pts.push(GridPt::new((cur_v % vw) as i32, (cur_v / vw) as i32));

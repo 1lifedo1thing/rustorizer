@@ -269,18 +269,18 @@ pub(crate) fn build_mesh_gradient_layers(
                 e.1 += 1;
             }
         }
-        let mut sub_seeds: Vec<([f64; 5], usize)> = sub_accum
-            .into_values()
-            .filter(|(_, cnt)| *cnt >= 12)
-            .map(|(s, cnt)| {
+        let mut sub_seeds: Vec<(usize, [f64; 5], usize)> = sub_accum
+            .into_iter()
+            .filter(|(_, (_, cnt))| *cnt >= 12)
+            .map(|(sg, (s, cnt))| {
                 let c = cnt as f64;
-                ([s[0] / c, s[1] / c, s[2] / c, s[3] / c, s[4] / c], cnt)
+                (sg, [s[0] / c, s[1] / c, s[2] / c, s[3] / c, s[4] / c], cnt)
             })
             .collect();
-        sub_seeds.sort_by(|a, b| b.1.cmp(&a.1));
+        sub_seeds.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
 
         let mut centers: Vec<[f64; 5]> = Vec::with_capacity(k);
-        for (seed, _) in sub_seeds {
+        for (_, seed, _) in sub_seeds {
             if centers.len() >= k {
                 break;
             }
@@ -411,7 +411,7 @@ pub(crate) fn build_mesh_gradient_layers(
         let mut ext_labels = local_labels.clone();
         let mut ext_rgb = vec![[mr, mg, mb]; sw * sh];
         let mut queue = std::collections::VecDeque::new();
-        let mut dist_grid = vec![u16::MAX; sw * sh];
+        let mut dist_grid = vec![u32::MAX; sw * sh];
         for (pi, &idx) in pix_indices.iter().enumerate() {
             let x = idx % wi - x0;
             let y = idx / wi - y0;
@@ -431,8 +431,9 @@ pub(crate) fn build_mesh_gradient_layers(
             ] {
                 if nx < sw && ny < sh {
                     let ni = ny * sw + nx;
-                    if dist_grid[ni] > d + 1 {
-                        dist_grid[ni] = d + 1;
+                    let nd = d.saturating_add(1);
+                    if dist_grid[ni] > nd {
+                        dist_grid[ni] = nd;
                         ext_labels[ni] = ext_labels[li];
                         ext_rgb[ni] = ext_rgb[li];
                         queue.push_back((nx, ny));
@@ -718,7 +719,7 @@ pub(crate) fn build_mesh_gradient_layers(
                 detail_std_10x: 5.0 * res_scale,
                 broad_blobs,
                 detail_blobs,
-                turbulence_grain: true,
+                turbulence_grain: matches!(cfg.model, crate::config::Model::Photo),
             },
         );
         }

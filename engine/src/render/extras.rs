@@ -196,8 +196,8 @@ pub(crate) fn path_bbox_img(d: &str) -> Option<(f64, f64, f64, f64)> {
             b'm' => if let (Some(dx), Some(dy)) = (read_num(&mut i), read_num(&mut i)) { cx += dx; cy += dy; sx = cx; sy = cy; push(cx, cy); cmd = b'l'; } else { break; },
             b'L' => if let (Some(x), Some(y)) = (read_num(&mut i), read_num(&mut i)) { cx = x; cy = y; push(cx, cy); } else { break; },
             b'l' => if let (Some(dx), Some(dy)) = (read_num(&mut i), read_num(&mut i)) { cx += dx; cy += dy; push(cx, cy); } else { break; },
-            b'C' => if let (Some(_), Some(_), Some(_), Some(_), Some(x), Some(y)) = (read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i)) { cx = x; cy = y; push(cx, cy); } else { break; },
-            b'c' => if let (Some(_), Some(_), Some(_), Some(_), Some(dx), Some(dy)) = (read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i)) { cx += dx; cy += dy; push(cx, cy); } else { break; },
+            b'C' => if let (Some(x1), Some(y1), Some(x2), Some(y2), Some(x), Some(y)) = (read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i)) { push(x1, y1); push(x2, y2); cx = x; cy = y; push(cx, cy); } else { break; },
+            b'c' => if let (Some(dx1), Some(dy1), Some(dx2), Some(dy2), Some(dx), Some(dy)) = (read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i), read_num(&mut i)) { push(cx + dx1, cy + dy1); push(cx + dx2, cy + dy2); cx += dx; cy += dy; push(cx, cy); } else { break; },
             _ => i += 1,
         }
     }
@@ -339,8 +339,12 @@ fn parse_four_cubic_circle(d: &str) -> Option<(f64, f64, f64)> {
     let mut px = start_nums[0] / 10.0;
     let mut py = start_nums[1] / 10.0;
     let mut verts = [(px, py); 4];
+    let mut c1s = [(0.0, 0.0); 4];
+    let mut c2s = [(0.0, 0.0); 4];
     for qi in 0..4 {
         let base = qi * 6;
+        c1s[qi] = (px + cubic_nums[base] / 10.0, py + cubic_nums[base + 1] / 10.0);
+        c2s[qi] = (px + cubic_nums[base + 2] / 10.0, py + cubic_nums[base + 3] / 10.0);
         px += cubic_nums[base + 4] / 10.0;
         py += cubic_nums[base + 5] / 10.0;
         verts[(qi + 1) % 4] = (px, py);
@@ -350,7 +354,23 @@ fn parse_four_cubic_circle(d: &str) -> Option<(f64, f64, f64)> {
     if r_x < 2.5 || (r_x - r_y).abs() > 0.35 {
         return None;
     }
+    // Reject diamonds / squircles whose vertices or cubic handles are not circular (kappa ~= 0.5523).
+    if (verts[0].1 - verts[2].1).abs() > 0.35 || (verts[1].0 - verts[3].0).abs() > 0.35 {
+        return None;
+    }
+    let r = 0.5 * (r_x + r_y);
+    let kappa_target = 0.55228475 * r;
+    let tol = (0.12 * r).max(0.45);
+    for qi in 0..4 {
+        let a = verts[qi];
+        let b = verts[(qi + 1) % 4];
+        let h1 = ((c1s[qi].0 - a.0).powi(2) + (c1s[qi].1 - a.1).powi(2)).sqrt();
+        let h2 = ((c2s[qi].0 - b.0).powi(2) + (c2s[qi].1 - b.1).powi(2)).sqrt();
+        if (h1 - kappa_target).abs() > tol || (h2 - kappa_target).abs() > tol {
+            return None;
+        }
+    }
     let cx = 0.5 * (verts[0].0 + verts[2].0);
     let cy = 0.5 * (verts[1].1 + verts[3].1);
-    Some((cx, cy, 0.5 * (r_x + r_y)))
+    Some((cx, cy, r))
 }

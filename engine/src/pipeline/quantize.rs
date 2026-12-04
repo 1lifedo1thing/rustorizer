@@ -173,6 +173,15 @@ pub fn quantize_image_with_detection(
     };
 
     let pal_labs: Vec<Lab> = initial_palette.iter().map(|&c| rgb_to_lab(c)).collect();
+    if initial_palette.is_empty() {
+        return QuantizedImage {
+            width: pre.width,
+            height: pre.height,
+            group_grid: vec![None; n],
+            groups: Vec::new(),
+            initial_palette,
+        };
+    }
 
     let mut pixel_pal = vec![None; n];
     let mut pal_counts = vec![0u32; initial_palette.len()];
@@ -254,7 +263,11 @@ pub fn quantize_image_with_detection(
             index: i,
         })
         .collect();
-    children.sort_by(|a, b| b.pixel_count.cmp(&a.pixel_count));
+    children.sort_by(|a, b| {
+        b.pixel_count
+            .cmp(&a.pixel_count)
+            .then_with(|| a.color.to_u32().cmp(&b.color.to_u32()))
+    });
 
     let max_de = if cfg.custom_palette.is_some() {
         0.0
@@ -323,28 +336,90 @@ pub fn quantize_image_with_detection(
         }
     }
 
-    if cfg.custom_palette.is_none()
+    let max_aa_pixels = ((total_opaque as f32).sqrt() * 2.0).round().max(80.0) as u32;
+    let has_aa_candidate = cfg.custom_palette.is_none()
         && cfg.tolerance > 0
         && !grad_on
         && !matches!(cfg.model, Model::Photo)
         && groups.len() >= 3
-    {
-        let mut remap: Vec<usize> = (0..groups.len()).collect();
-        let max_aa_pixels = ((total_opaque as f32).sqrt() * 2.0).round().max(80.0) as u32;
-        for gi in 0..groups.len() {
-            if groups[gi].area_pct >= 0.75 || groups[gi].pixel_count >= max_aa_pixels {
+        && groups
+            .iter()
+            .any(|g| g.area_pct < 0.75 && g.pixel_count < max_aa_pixels);
+
+    if has_aa_candidate {
+        let wi = pre.width as usize;
+        let hi = pre.height as usize;
+        let ng = groups.len();
+        let is_minor: Vec<bool> = groups
+            .iter()
+            .map(|g| g.area_pct < 0.75 && g.pixel_count < max_aa_pixels)
+            .collect();
+        let mut adj_counts = vec![0u32; ng * ng];
+        let mut ext_edges = vec![0u32; ng];
+        for y in 0..hi {
+            let row = y * wi;
+            for x in 0..wi {
+                let idx = row + x;
+                let Some(pi) = pixel_pal[idx] else { continue };
+                let gi = pal_to_group[pi];
+                if !is_minor[gi] {
+                    continue;
+                }
+                let base = gi * ng;
+                if x > 0 {
+                    if let Some(pj) = pixel_pal[idx - 1] {
+                        let gj = pal_to_group[pj];
+                        if gj != gi {
+                            adj_counts[base + gj] += 1;
+                            ext_edges[gi] += 1;
+                        }
+                    }
+                }
+                if x + 1 < wi {
+                    if let Some(pj) = pixel_pal[idx + 1] {
+                        let gj = pal_to_group[pj];
+                        if gj != gi {
+                            adj_counts[base + gj] += 1;
+                            ext_edges[gi] += 1;
+                        }
+                    }
+                }
+                if y > 0 {
+                    if let Some(pj) = pixel_pal[idx - wi] {
+                        let gj = pal_to_group[pj];
+                        if gj != gi {
+                            adj_counts[base + gj] += 1;
+                            ext_edges[gi] += 1;
+                        }
+                    }
+                }
+                if y + 1 < hi {
+                    if let Some(pj) = pixel_pal[idx + wi] {
+                        let gj = pal_to_group[pj];
+                        if gj != gi {
+                            adj_counts[base + gj] += 1;
+                            ext_edges[gi] += 1;
+                        }
+                    }
+                }
+            }
+        }
+        let mut remap: Vec<usize> = (0..ng).collect();
+        for gi in 0..ng {
+            if !is_minor[gi] || ext_edges[gi] == 0 {
                 continue;
             }
             let pc = groups[gi].fill;
             let p_lab = pc.to_lab();
             let mut best_target = None;
             let mut best_de = f32::MAX;
-            for a in 0..groups.len() {
-                if a == gi || groups[a].area_pct < 5.0 {
+            let min_edge = (ext_edges[gi] / 8).max(1);
+            for a in 0..ng {
+                if a == gi || groups[a].area_pct < 5.0 || adj_counts[gi * ng + a] < min_edge {
                     continue;
                 }
-                for b in (a + 1)..groups.len() {
-                    if b == gi || groups[b].area_pct < 5.0 {
+                for b in (a + 1)..ng {
+                    if b == gi || groups[b].area_pct < 5.0 || adj_counts[gi * ng + b] < min_edge {
                         continue;
                     }
                     let ca = groups[a].fill;
@@ -432,13 +507,16 @@ pub fn quantize_image_with_detection(
     }
 
     let mut order: Vec<usize> = (0..groups.len()).collect();
-    order.sort_by(|&a, &b| match cfg.sort {
-        SortMode::ByBrightnessAsc => groups[a].fill.luminance().total_cmp(&groups[b].fill.luminance()),
-        SortMode::ByBrightnessDesc => groups[b].fill.luminance().total_cmp(&groups[a].fill.luminance()),
-        SortMode::ByAreaDesc => groups[b].pixel_count.cmp(&groups[a].pixel_count),
-        SortMode::ByAreaAsc => groups[a].pixel_count.cmp(&groups[b].pixel_count),
-        SortMode::ByColorAsc => groups[a].fill.hue().total_cmp(&groups[b].fill.hue()),
-        SortMode::ByColorDesc => groups[b].fill.hue().total_cmp(&groups[a].fill.hue()),
+    order.sort_by(|&a, &b| {
+        let primary = match cfg.sort {
+            SortMode::ByBrightnessAsc => groups[a].fill.luminance().total_cmp(&groups[b].fill.luminance()),
+            SortMode::ByBrightnessDesc => groups[b].fill.luminance().total_cmp(&groups[a].fill.luminance()),
+            SortMode::ByAreaDesc => groups[b].pixel_count.cmp(&groups[a].pixel_count),
+            SortMode::ByAreaAsc => groups[a].pixel_count.cmp(&groups[b].pixel_count),
+            SortMode::ByColorAsc => groups[a].fill.hue().total_cmp(&groups[b].fill.hue()),
+            SortMode::ByColorDesc => groups[b].fill.hue().total_cmp(&groups[a].fill.hue()),
+        };
+        primary.then_with(|| groups[a].fill.to_u32().cmp(&groups[b].fill.to_u32()))
     });
 
     let mut old_to_new = vec![0usize; groups.len()];
@@ -549,7 +627,7 @@ fn extract_initial_palette_from_buckets(
     }
     if exact.len() <= 32 && cfg.max_colors.map_or(true, |m| exact.len() <= m) {
         let mut cols: Vec<(Rgb8, u32)> = exact.into_values().collect();
-        cols.sort_by(|a, b| b.1.cmp(&a.1));
+        cols.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_u32().cmp(&b.0.to_u32())));
         return cols.into_iter().map(|(c, _)| c).collect();
     }
 

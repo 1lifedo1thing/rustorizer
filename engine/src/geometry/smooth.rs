@@ -1,3 +1,5 @@
+use crate::preprocess::PreprocessedImage;
+use crate::quantize::ColorGroup;
 use crate::topology::{BoundaryChain, GridPt};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +28,245 @@ impl Point2 {
 pub struct SmoothedPolygon {
     pub points: Vec<Point2>,
     pub closed: bool,
+}
+
+/// Per-crack sub-pixel edge shifts inferred from original anti-aliased linear RGB / alpha.
+/// Both adjacent regions read the exact same canonical crack shift (`+y` for horizontal,
+/// `+x` for vertical), guaranteeing watertight zero-gap seams in `NoOverlap` mode.
+#[derive(Clone, Debug)]
+pub struct SubpixelEdgeMap {
+    pub width: usize,
+    pub height: usize,
+    h_shift: Vec<f32>,
+    v_shift: Vec<f32>,
+}
+
+impl SubpixelEdgeMap {
+    pub fn build(
+        pre: &PreprocessedImage,
+        clean_grid: &[Option<usize>],
+        groups: &[ColorGroup],
+    ) -> Self {
+        let wi = pre.width as usize;
+        let hi = pre.height as usize;
+        let mut h_shift = vec![0.0f32; wi * (hi + 1)];
+        let mut v_shift = vec![0.0f32; (wi + 1) * hi];
+        if wi == 0 || hi == 0 || pre.orig_rgba.len() != wi * hi * 4 {
+            return Self {
+                width: wi,
+                height: hi,
+                h_shift,
+                v_shift,
+            };
+        }
+
+        let group_rgb: Vec<[f32; 3]> = groups
+            .iter()
+            .map(|g| [g.fill.r as f32, g.fill.g as f32, g.fill.b as f32])
+            .collect();
+
+        for y in 1..hi {
+            let up_row = (y - 1) * wi;
+            let dn_row = y * wi;
+            for x in 0..wi {
+                let idx_a = up_row + x;
+                let idx_b = dn_row + x;
+                let ga = clean_grid[idx_a];
+                let gb = clean_grid[idx_b];
+                if ga != gb {
+                    h_shift[y * wi + x] =
+                        edge_shift_pair(&pre.orig_rgba, idx_a, idx_b, ga, gb, &group_rgb);
+                }
+            }
+        }
+
+        for y in 0..hi {
+            let row = y * wi;
+            for x in 1..wi {
+                let idx_a = row + (x - 1);
+                let idx_b = row + x;
+                let ga = clean_grid[idx_a];
+                let gb = clean_grid[idx_b];
+                if ga != gb {
+                    v_shift[y * (wi + 1) + x] =
+                        edge_shift_pair(&pre.orig_rgba, idx_a, idx_b, ga, gb, &group_rgb);
+                }
+            }
+        }
+
+        Self {
+            width: wi,
+            height: hi,
+            h_shift,
+            v_shift,
+        }
+    }
+
+    #[inline]
+    fn h_at(&self, x: usize, y: usize) -> f32 {
+        self.h_shift[y * self.width + x]
+    }
+
+    #[inline]
+    fn v_at(&self, x: usize, y: usize) -> f32 {
+        self.v_shift[y * (self.width + 1) + x]
+    }
+
+    #[inline]
+    pub fn edge_midpoint(&self, a: GridPt, b: GridPt) -> Point2 {
+        if a.y == b.y && (a.x - b.x).abs() == 1 {
+            let x = a.x.min(b.x);
+            let y = a.y;
+            if x >= 0 && y >= 0 && (x as usize) < self.width && (y as usize) <= self.height {
+                return Point2::new(
+                    x as f64 + 0.5,
+                    y as f64 + self.h_at(x as usize, y as usize) as f64,
+                );
+            }
+        } else if a.x == b.x && (a.y - b.y).abs() == 1 {
+            let x = a.x;
+            let y = a.y.min(b.y);
+            if x >= 0 && y >= 0 && (x as usize) <= self.width && (y as usize) < self.height {
+                return Point2::new(
+                    x as f64 + self.v_at(x as usize, y as usize) as f64,
+                    y as f64 + 0.5,
+                );
+            }
+        }
+        Point2::new(0.5 * (a.x + b.x) as f64, 0.5 * (a.y + b.y) as f64)
+    }
+
+    pub fn edge_pts_for_chain(&self, pts: &[GridPt], closed: bool) -> Vec<Point2> {
+        let m = pts.len();
+        if m < 2 {
+            return Vec::new();
+        }
+        let edges_len = if closed { m } else { m - 1 };
+        let mut out = Vec::with_capacity(edges_len);
+        for i in 0..edges_len {
+            let a = pts[i];
+            let b = pts[(i + 1) % m];
+            out.push(self.edge_midpoint(a, b));
+        }
+        out
+    }
+
+    pub fn anchor_point(&self, p: GridPt) -> Point2 {
+        let mut dx = 0.0f64;
+        let mut dx_cnt = 0u32;
+        let mut dy = 0.0f64;
+        let mut dy_cnt = 0u32;
+        if p.x > 0 && (p.x as usize) < self.width {
+            let xu = p.x as usize;
+            if p.y > 0 && ((p.y - 1) as usize) < self.height {
+                let s = self.v_at(xu, (p.y - 1) as usize) as f64;
+                if s != 0.0 {
+                    dx += s;
+                    dx_cnt += 1;
+                }
+            }
+            if p.y >= 0 && (p.y as usize) < self.height {
+                let s = self.v_at(xu, p.y as usize) as f64;
+                if s != 0.0 {
+                    dx += s;
+                    dx_cnt += 1;
+                }
+            }
+        }
+        if p.y > 0 && (p.y as usize) < self.height {
+            let yu = p.y as usize;
+            if p.x > 0 && ((p.x - 1) as usize) < self.width {
+                let s = self.h_at((p.x - 1) as usize, yu) as f64;
+                if s != 0.0 {
+                    dy += s;
+                    dy_cnt += 1;
+                }
+            }
+            if p.x >= 0 && (p.x as usize) < self.width {
+                let s = self.h_at(p.x as usize, yu) as f64;
+                if s != 0.0 {
+                    dy += s;
+                    dy_cnt += 1;
+                }
+            }
+        }
+        Point2::new(
+            p.x as f64 + if dx_cnt > 0 { (dx / dx_cnt as f64).clamp(-0.45, 0.45) } else { 0.0 },
+            p.y as f64 + if dy_cnt > 0 { (dy / dy_cnt as f64).clamp(-0.45, 0.45) } else { 0.0 },
+        )
+    }
+}
+
+#[inline]
+fn edge_shift_pair(
+    orig_rgba: &[u8],
+    idx_a: usize,
+    idx_b: usize,
+    ga: Option<usize>,
+    gb: Option<usize>,
+    group_rgb: &[[f32; 3]],
+) -> f32 {
+    let off_a = idx_a * 4;
+    let off_b = idx_b * 4;
+    match (ga, gb) {
+        (Some(_), None) => {
+            let fa = orig_rgba[off_a + 3] as f32 / 255.0;
+            let fb = orig_rgba[off_b + 3] as f32 / 255.0;
+            if fa + 0.02 >= fb {
+                (fa + fb - 1.0).clamp(-0.48, 0.48)
+            } else {
+                0.0
+            }
+        }
+        (None, Some(_)) => {
+            let fa = orig_rgba[off_a + 3] as f32 / 255.0;
+            let fb = orig_rgba[off_b + 3] as f32 / 255.0;
+            if fb + 0.02 >= fa {
+                (1.0 - (fa + fb)).clamp(-0.48, 0.48)
+            } else {
+                0.0
+            }
+        }
+        (Some(ia), Some(ib)) => {
+            if orig_rgba[off_a + 3] < 235 || orig_rgba[off_b + 3] < 235 {
+                return 0.0;
+            }
+            let ca = group_rgb[ia];
+            let cb = group_rgb[ib];
+            let dr = ca[0] - cb[0];
+            let dg = ca[1] - cb[1];
+            let db = ca[2] - cb[2];
+            let len2 = dr * dr + dg * dg + db * db;
+            if len2 < 900.0 {
+                return 0.0;
+            }
+            let max_perp2 = (0.14 * len2.sqrt() + 8.0).powi(2);
+
+            let proj = |off: usize| -> Option<f32> {
+                let pr = orig_rgba[off] as f32 - cb[0];
+                let pg = orig_rgba[off + 1] as f32 - cb[1];
+                let pb = orig_rgba[off + 2] as f32 - cb[2];
+                let t = (pr * dr + pg * dg + pb * db) / len2;
+                let er = pr - t * dr;
+                let eg = pg - t * dg;
+                let eb = pb - t * db;
+                if er * er + eg * eg + eb * eb <= max_perp2 {
+                    Some(t.clamp(0.0, 1.0))
+                } else {
+                    None
+                }
+            };
+
+            let (Some(fa), Some(fb)) = (proj(off_a), proj(off_b)) else {
+                return 0.0;
+            };
+            if fa + 0.02 < fb {
+                return 0.0;
+            }
+            (fa + fb - 1.0).clamp(-0.48, 0.48)
+        }
+        (None, None) => 0.0,
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -166,28 +407,114 @@ fn compute_straight_corridor(pts: &[GridPt], max_step: usize) -> Vec<usize> {
 }
 
 pub fn smooth_boundary_chain(chain: &BoundaryChain) -> SmoothedPolygon {
+    smooth_boundary_chain_subpixel(chain, None)
+}
+
+pub fn smooth_boundary_chain_subpixel(
+    chain: &BoundaryChain,
+    edge_map: Option<&SubpixelEdgeMap>,
+) -> SmoothedPolygon {
     if chain.points.len() <= 2 {
         return SmoothedPolygon {
             points: chain
                 .points
                 .iter()
-                .map(|p| Point2::new(p.x as f64, p.y as f64))
+                .map(|p| {
+                    edge_map
+                        .map(|em| em.anchor_point(*p))
+                        .unwrap_or_else(|| Point2::new(p.x as f64, p.y as f64))
+                })
                 .collect(),
             closed: chain.closed,
         };
     }
 
     if chain.closed {
-        smooth_closed_loop(&chain.points)
+        smooth_closed_loop(&chain.points, edge_map)
     } else {
-        smooth_open_chain(&chain.points)
+        smooth_open_chain(&chain.points, edge_map)
     }
 }
 
-fn smooth_open_chain(pts: &[GridPt]) -> SmoothedPolygon {
+#[inline]
+fn is_aa_edge_pt(p: Point2) -> bool {
+    let fx = p.x.fract().abs();
+    let fy = p.y.fract().abs();
+    (fx > 0.02 && (fx - 0.5).abs() > 0.02) || (fy > 0.02 && (fy - 0.5).abs() > 0.02)
+}
+
+fn subpixel_span_straight(edges: &[Point2]) -> bool {
+    let m = edges.len();
+    if m < 12 {
+        return true;
+    }
+    let a = Point2::new(
+        0.5 * (edges[0].x + edges[1].x),
+        0.5 * (edges[0].y + edges[1].y),
+    );
+    let b = Point2::new(
+        0.5 * (edges[m - 2].x + edges[m - 1].x),
+        0.5 * (edges[m - 2].y + edges[m - 1].y),
+    );
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1e-6 {
+        return false;
+    }
+    let mut sum_d = 0.0;
+    let mut max_d = 0.0f64;
+    let mut interior = 0usize;
+    let mut aa_hits = 0usize;
+    let step = ((m - 2) / 16).max(1);
+    for k in (1..(m - 1)).step_by(step) {
+        let p = edges[k];
+        if is_aa_edge_pt(p) {
+            aa_hits += 1;
+        }
+        let d = ((p.x - a.x) * dy - (p.y - a.y) * dx).abs() / len;
+        max_d = max_d.max(d);
+        sum_d += d;
+        interior += 1;
+    }
+    if aa_hits < 3 {
+        return true;
+    }
+    max_d <= 0.48 && (interior == 0 || (sum_d / interior as f64) <= 0.30)
+}
+
+fn tighten_reach_subpixel(reach: &mut [usize], edge_pts: &[Point2]) {
+    for i in 0..reach.len() {
+        let mut r = reach[i].min(edge_pts.len());
+        if r <= i + 11 {
+            continue;
+        }
+        if subpixel_span_straight(&edge_pts[i..r]) {
+            continue;
+        }
+        let mut lo = i + 11;
+        let mut hi = r;
+        while lo < hi {
+            let mid = (lo + hi + 1) / 2;
+            if subpixel_span_straight(&edge_pts[i..mid]) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        r = lo;
+        reach[i] = r;
+    }
+}
+
+fn smooth_open_chain(pts: &[GridPt], edge_map: Option<&SubpixelEdgeMap>) -> SmoothedPolygon {
     let n = pts.len();
     let pref = build_prefix(pts);
-    let reach = compute_straight_corridor(pts, n);
+    let mut reach = compute_straight_corridor(pts, n);
+    let edges = edge_map.map(|em| em.edge_pts_for_chain(pts, false));
+    if let Some(ref e) = edges {
+        tighten_reach_subpixel(&mut reach, e);
+    }
 
     let mut dp_cnt = vec![usize::MAX; n];
     let mut dp_pen = vec![f64::INFINITY; n];
@@ -225,7 +552,25 @@ fn smooth_open_chain(pts: &[GridPt]) -> SmoothedPolygon {
         .map(|&idx| Point2::new(pts[idx].x as f64, pts[idx].y as f64))
         .collect();
 
-    if out.len() >= 3 {
+    if let (Some(em), Some(ref edges)) = (edge_map, edges) {
+        let mut adjusted = out.clone();
+        adjusted[0] = em.anchor_point(pts[0]);
+        let last_k = out.len() - 1;
+        adjusted[last_k] = em.anchor_point(pts[n - 1]);
+        for k in 1..last_k {
+            if let Some(pt) = adjust_vertex_subpixel_slices(
+                pts[indices[k]],
+                &pts[indices[k - 1]..=indices[k]],
+                &pts[indices[k]..=indices[k + 1]],
+                &edges[indices[k - 1]..indices[k]],
+                &edges[indices[k]..indices[k + 1]],
+                Some(em),
+            ) {
+                adjusted[k] = pt;
+            }
+        }
+        out = adjusted;
+    } else if out.len() >= 3 {
         let mut adjusted = out.clone();
         for k in 1..(out.len() - 1) {
             if let Some(pt) = adjust_vertex_quadratic(pts, indices[k - 1], indices[k], indices[k + 1]) {
@@ -241,7 +586,7 @@ fn smooth_open_chain(pts: &[GridPt]) -> SmoothedPolygon {
     }
 }
 
-fn smooth_closed_loop(pts: &[GridPt]) -> SmoothedPolygon {
+fn smooth_closed_loop(pts: &[GridPt], edge_map: Option<&SubpixelEdgeMap>) -> SmoothedPolygon {
     let m = pts.len();
     if m < 4 {
         return SmoothedPolygon {
@@ -315,7 +660,18 @@ fn smooth_closed_loop(pts: &[GridPt]) -> SmoothedPolygon {
 
     let n = linear.len();
     let pref = build_prefix(&linear);
-    let reach = compute_straight_corridor(&linear, m);
+    let mut reach = compute_straight_corridor(&linear, m);
+    let rot_edges = edge_map.map(|em| {
+        let raw_edges = em.edge_pts_for_chain(pts, true);
+        let mut rot = Vec::with_capacity(m);
+        for k in 0..m {
+            rot.push(raw_edges[(best_start + k) % m]);
+        }
+        rot
+    });
+    if let Some(ref re) = rot_edges {
+        tighten_reach_subpixel(&mut reach, re);
+    }
 
     let mut dp_cnt = vec![usize::MAX; n];
     let mut dp_pen = vec![f64::INFINITY; n];
@@ -359,7 +715,7 @@ fn smooth_closed_loop(pts: &[GridPt]) -> SmoothedPolygon {
     let s = raw.len();
     if s < 3 || (orig_area2 > 0.0 && poly_signed_area_2x(&raw).abs() < min_area2) {
         return SmoothedPolygon {
-            points: preserve_thin_closed_loop(pts, orig_area2),
+            points: preserve_thin_closed_loop(pts, orig_area2, edge_map),
             closed: true,
         };
     }
@@ -371,16 +727,43 @@ fn smooth_closed_loop(pts: &[GridPt]) -> SmoothedPolygon {
         let i_prev = indices[kp];
         let i_cur = indices[k];
         let i_next = if kn == 0 { m } else { indices[kn] };
-        if i_prev < i_cur && i_cur < i_next {
-            if let Some(pt) = adjust_vertex_quadratic(&linear, i_prev, i_cur, i_next) {
-                adjusted[k] = pt;
+        let res = if let (Some(em), Some(re)) = (edge_map, rot_edges.as_deref()) {
+            if k == 0 && s >= 2 {
+                adjust_vertex_subpixel_slices(
+                    linear[0],
+                    &linear[i_prev..=m],
+                    &linear[0..=indices[kn]],
+                    &re[i_prev..m],
+                    &re[0..indices[kn]],
+                    Some(em),
+                )
+            } else if i_prev < i_cur && i_cur < i_next {
+                adjust_vertex_subpixel_slices(
+                    linear[i_cur],
+                    &linear[i_prev..=i_cur],
+                    &linear[i_cur..=i_next],
+                    &re[i_prev..i_cur],
+                    &re[i_cur..i_next],
+                    Some(em),
+                )
+            } else {
+                None
             }
+        } else if k == 0 && s >= 2 {
+            adjust_vertex_quadratic_slices(&linear[i_prev..=m], &linear[0..=indices[kn]])
+        } else if i_prev < i_cur && i_cur < i_next {
+            adjust_vertex_quadratic(&linear, i_prev, i_cur, i_next)
+        } else {
+            None
+        };
+        if let Some(pt) = res {
+            adjusted[k] = pt;
         }
     }
 
     if orig_area2 > 0.0 && poly_signed_area_2x(&adjusted).abs() < min_area2 {
         return SmoothedPolygon {
-            points: preserve_thin_closed_loop(pts, orig_area2),
+            points: preserve_thin_closed_loop(pts, orig_area2, edge_map),
             closed: true,
         };
     }
@@ -472,8 +855,18 @@ fn dp_mark_open(pts: &[Point2], start: usize, end: usize, tol: f64, keep: &mut [
 }
 
 /// Preserve thin closed loops (e.g. 1-2 px strokes) that the +-1 corridor collapsed.
-fn preserve_thin_closed_loop(pts: &[GridPt], orig_area2: f64) -> Vec<Point2> {
-    let corners = decimate_collinear_grid(pts);
+fn preserve_thin_closed_loop(
+    pts: &[GridPt],
+    orig_area2: f64,
+    edge_map: Option<&SubpixelEdgeMap>,
+) -> Vec<Point2> {
+    let mut corners = decimate_collinear_grid(pts);
+    if let Some(em) = edge_map {
+        for p in &mut corners {
+            let shifted = em.anchor_point(GridPt::new(p.x as i32, p.y as i32));
+            *p = shifted;
+        }
+    }
     let m = corners.len();
     if m <= 12 {
         return corners;
@@ -528,7 +921,7 @@ fn preserve_thin_closed_loop(pts: &[GridPt], orig_area2: f64) -> Vec<Point2> {
     let mut keep1 = vec![false; half1.len()];
     keep1[0] = true;
     keep1[half1.len() - 1] = true;
-    dp_mark_open(&half1, 0, half1.len() - 1, 0.42, &mut keep1);
+    dp_mark_open(&half1, 0, half1.len() - 1, 0.34, &mut keep1);
 
     let mut half2 = Vec::with_capacity(m - ib + ia + 1);
     half2.extend_from_slice(&corners[ib..]);
@@ -536,7 +929,7 @@ fn preserve_thin_closed_loop(pts: &[GridPt], orig_area2: f64) -> Vec<Point2> {
     let mut keep2 = vec![false; half2.len()];
     keep2[0] = true;
     keep2[half2.len() - 1] = true;
-    dp_mark_open(&half2, 0, half2.len() - 1, 0.42, &mut keep2);
+    dp_mark_open(&half2, 0, half2.len() - 1, 0.34, &mut keep2);
 
     let mut out = Vec::new();
     for (i, &p) in half1.iter().enumerate() {
@@ -556,13 +949,72 @@ fn preserve_thin_closed_loop(pts: &[GridPt], orig_area2: f64) -> Vec<Point2> {
     }
 }
 
-/// Potrace-style quadratic-form vertex adjustment: minimizes sum of squared distances to both
-/// incident best-fit lines, clamped within the `±0.5` box around `pts[i1]`.
-fn adjust_vertex_quadratic(pts: &[GridPt], i0: usize, i1: usize, i2: usize) -> Option<Point2> {
-    let p_cur = pts[i1];
-    let (a1, b1, c1) = fit_line(&pts[i0..=i1])?;
-    let (a2, b2, c2) = fit_line(&pts[i1..=i2])?;
+/// Solve Potrace's quadratic intersection using sub-pixel crack edge midpoints when
+/// available, clamping cleanly within the cell box and pinning canvas edges flush.
+fn adjust_vertex_subpixel_slices(
+    p_cur: GridPt,
+    seg1: &[GridPt],
+    seg2: &[GridPt],
+    edges1: &[Point2],
+    edges2: &[Point2],
+    edge_map: Option<&SubpixelEdgeMap>,
+) -> Option<Point2> {
+    let has_aa = edges1.iter().chain(edges2.iter()).any(|&p| is_aa_edge_pt(p));
+    if !has_aa {
+        return adjust_vertex_quadratic_slices(seg1, seg2);
+    }
+    let line1 = fit_edge_slice_line(seg1, edges1)?;
+    let line2 = fit_edge_slice_line(seg2, edges2)?;
+    let mut pt = solve_quadratic_lines(p_cur, line1, line2)?;
+    if let Some(em) = edge_map {
+        if p_cur.x == 0 || p_cur.x == em.width as i32 {
+            pt.x = p_cur.x as f64;
+        }
+        if p_cur.y == 0 || p_cur.y == em.height as i32 {
+            pt.y = p_cur.y as f64;
+        }
+    }
+    Some(pt)
+}
 
+fn fit_edge_slice_line(grid_slice: &[GridPt], edge_mids: &[Point2]) -> Option<(f64, f64, f64)> {
+    if edge_mids.len() >= 2 {
+        return fit_line_pts(edge_mids);
+    }
+    if edge_mids.len() == 1 && grid_slice.len() >= 2 {
+        let a = grid_slice[0];
+        let b = grid_slice[1];
+        let dx = (b.x - a.x) as f64;
+        let dy = (b.y - a.y) as f64;
+        let len = (dx * dx + dy * dy).sqrt();
+        if len > 1e-6 {
+            let nx = -dy / len;
+            let ny = dx / len;
+            let m = edge_mids[0];
+            return Some((nx, ny, -(nx * m.x + ny * m.y)));
+        }
+    }
+    fit_line(grid_slice)
+}
+
+fn adjust_vertex_quadratic(pts: &[GridPt], i0: usize, i1: usize, i2: usize) -> Option<Point2> {
+    adjust_vertex_quadratic_slices(&pts[i0..=i1], &pts[i1..=i2])
+}
+
+/// Potrace-style quadratic-form vertex adjustment: minimizes sum of squared distances to both
+/// incident best-fit lines, clamped within the `±0.5` box around `seg2[0]`.
+fn adjust_vertex_quadratic_slices(seg1: &[GridPt], seg2: &[GridPt]) -> Option<Point2> {
+    let p_cur = *seg2.first()?;
+    let l1 = fit_line(seg1)?;
+    let l2 = fit_line(seg2)?;
+    solve_quadratic_lines(p_cur, l1, l2)
+}
+
+fn solve_quadratic_lines(
+    p_cur: GridPt,
+    (a1, b1, c1): (f64, f64, f64),
+    (a2, b2, c2): (f64, f64, f64),
+) -> Option<Point2> {
     // Quadratic form Q = n1*n1^T + n2*n2^T + reg*I; solve Q * [x, y]^T = rhs.
     let reg = 1e-3;
     let q00 = a1 * a1 + a2 * a2 + reg;
@@ -588,18 +1040,29 @@ fn fit_line(pts: &[GridPt]) -> Option<(f64, f64, f64)> {
     if pts.len() < 2 {
         return None;
     }
+    let fpts: Vec<Point2> = pts
+        .iter()
+        .map(|p| Point2::new(p.x as f64, p.y as f64))
+        .collect();
+    fit_line_pts(&fpts)
+}
+
+fn fit_line_pts(pts: &[Point2]) -> Option<(f64, f64, f64)> {
+    if pts.len() < 2 {
+        return None;
+    }
     let n = pts.len() as f64;
     let (mut sx, mut sy) = (0.0, 0.0);
     for p in pts {
-        sx += p.x as f64;
-        sy += p.y as f64;
+        sx += p.x;
+        sy += p.y;
     }
     let mx = sx / n;
     let my = sy / n;
     let (mut sxx, mut syy, mut sxy) = (0.0, 0.0, 0.0);
     for p in pts {
-        let dx = p.x as f64 - mx;
-        let dy = p.y as f64 - my;
+        let dx = p.x - mx;
+        let dy = p.y - my;
         sxx += dx * dx;
         syy += dy * dy;
         sxy += dx * dy;

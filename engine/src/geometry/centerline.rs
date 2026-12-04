@@ -83,8 +83,9 @@ pub fn guo_hall_thinning(mask: &[bool], w: usize, h: usize) -> Vec<bool> {
     }
 
     let mut iter = 0usize;
+    let mut prev_changed = true;
     let mut to_clear = Vec::new();
-    loop {
+    while iter < 128 {
         to_clear.clear();
         let sub = iter % 2;
 
@@ -129,19 +130,15 @@ pub fn guo_hall_thinning(mask: &[bool], w: usize, h: usize) -> Vec<bool> {
             }
         }
 
-        if to_clear.is_empty() && sub == 1 {
-            break;
-        }
         let changed = !to_clear.is_empty();
         for &idx in &to_clear {
             img[idx] = false;
         }
-        iter += 1;
-        if !changed && iter >= 2 {
-            if sub == 1 {
-                break;
-            }
+        if !changed && !prev_changed && sub == 1 {
+            break;
         }
+        prev_changed = changed;
+        iter += 1;
     }
 
     img

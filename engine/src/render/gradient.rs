@@ -737,7 +737,12 @@ pub(crate) fn merge_smooth_gradient_grid(
             cands.push((mean_step, group_de, a, b));
         }
     }
-    cands.sort_by(|x, y| x.0.total_cmp(&y.0).then_with(|| x.1.total_cmp(&y.1)));
+    cands.sort_by(|x, y| {
+        x.0.total_cmp(&y.0)
+            .then_with(|| x.1.total_cmp(&y.1))
+            .then_with(|| x.2.cmp(&y.2))
+            .then_with(|| x.3.cmp(&y.3))
+    });
 
     let mut parent: Vec<usize> = (0..g_count).collect();
     fn find(p: &mut [usize], mut x: usize) -> usize {
@@ -831,8 +836,10 @@ pub(crate) fn score_assembled_fit(
     pre: &PreprocessedImage,
     clean_grid: &[Option<usize>],
     grad_q: &QuantizedImage,
+    layers: &[VectorLayer],
     gradients: &HashMap<String, LinearGradientDef>,
     radial_gradients: &HashMap<String, RadialGradientDef>,
+    path_fills: &HashMap<String, Rgb8>,
     has_mesh_for: impl Fn(&str) -> bool,
 ) -> f64 {
     let wi = pre.width as usize;
@@ -842,15 +849,46 @@ pub(crate) fn score_assembled_fit(
     }
     let n = wi * hi;
     let step = if n > 160_000 { 3usize } else if n > 40_000 { 2usize } else { 1usize };
-    let layer_grads: Vec<Option<&LinearGradientDef>> = (0..grad_q.groups.len())
-        .map(|gi| gradients.get(&format!("l{gi}")))
-        .collect();
-    let layer_radials: Vec<Option<&RadialGradientDef>> = (0..grad_q.groups.len())
-        .map(|gi| radial_gradients.get(&format!("l{gi}")))
-        .collect();
-    let layer_has_mesh: Vec<bool> = (0..grad_q.groups.len())
-        .map(|gi| has_mesh_for(&format!("l{gi}")))
-        .collect();
+    let mut layer_grads: Vec<Option<&LinearGradientDef>> = vec![None; grad_q.groups.len()];
+    let mut layer_radials: Vec<Option<&RadialGradientDef>> = vec![None; grad_q.groups.len()];
+    let mut layer_has_mesh: Vec<bool> = vec![false; grad_q.groups.len()];
+
+    struct PathScorer<'a> {
+        bbox: (f64, f64, f64, f64),
+        grad: Option<&'a LinearGradientDef>,
+        radial: Option<&'a RadialGradientDef>,
+        fill: Option<Rgb8>,
+        has_mesh: bool,
+    }
+    let mut multi_paths: Vec<Vec<PathScorer<'_>>> =
+        (0..grad_q.groups.len()).map(|_| Vec::new()).collect();
+
+    for gi in 0..grad_q.groups.len() {
+        let lid = format!("l{gi}");
+        layer_grads[gi] = gradients.get(&lid);
+        layer_radials[gi] = radial_gradients.get(&lid);
+        layer_has_mesh[gi] = has_mesh_for(&lid);
+    }
+    for layer in layers {
+        let Some(gi) = layer.id.strip_prefix('l').and_then(|s| s.parse::<usize>().ok()) else {
+            continue;
+        };
+        if gi >= grad_q.groups.len() || layer.paths.len() <= 1 {
+            continue;
+        }
+        for p in &layer.paths {
+            let Some(bbox) = path_bbox_img(&p.d) else {
+                continue;
+            };
+            multi_paths[gi].push(PathScorer {
+                bbox,
+                grad: gradients.get(&p.id),
+                radial: radial_gradients.get(&p.id),
+                fill: path_fills.get(&p.id).copied(),
+                has_mesh: has_mesh_for(&p.id),
+            });
+        }
+    }
 
     let mut sse = 0.0f64;
     let mut cnt = 0usize;
@@ -864,21 +902,54 @@ pub(crate) fn score_assembled_fit(
             let Some(gi) = clean_grid[idx] else {
                 continue;
             };
-            let off = idx * 4;
+            let px = x as f64 + 0.5;
+            let py = y as f64 + 0.5;
+            let mut is_mesh = layer_has_mesh[gi];
             let (pr, pg, pb) = if let Some(grad) = layer_grads[gi] {
-                eval_linear_grad_rgb(grad, x as f64 + 0.5, y as f64 + 0.5)
+                eval_linear_grad_rgb(grad, px, py)
             } else if let Some(rgrad) = layer_radials[gi] {
-                eval_radial_grad_rgb(rgrad, x as f64 + 0.5, y as f64 + 0.5)
+                eval_radial_grad_rgb(rgrad, px, py)
+            } else if !multi_paths[gi].is_empty() {
+                let mut best: Option<&PathScorer<'_>> = None;
+                let mut best_area = f64::MAX;
+                for ps in &multi_paths[gi] {
+                    if px >= ps.bbox.0 - 1.5
+                        && px <= ps.bbox.2 + 1.5
+                        && py >= ps.bbox.1 - 1.5
+                        && py <= ps.bbox.3 + 1.5
+                    {
+                        let area = (ps.bbox.2 - ps.bbox.0) * (ps.bbox.3 - ps.bbox.1);
+                        if area < best_area {
+                            best_area = area;
+                            best = Some(ps);
+                        }
+                    }
+                }
+                if let Some(ps) = best {
+                    is_mesh = ps.has_mesh;
+                    if let Some(grad) = ps.grad {
+                        eval_linear_grad_rgb(grad, px, py)
+                    } else if let Some(rgrad) = ps.radial {
+                        eval_radial_grad_rgb(rgrad, px, py)
+                    } else {
+                        let c = ps.fill.unwrap_or(grad_q.groups[gi].fill);
+                        (c.r as f64, c.g as f64, c.b as f64)
+                    }
+                } else {
+                    let c = grad_q.groups[gi].fill;
+                    (c.r as f64, c.g as f64, c.b as f64)
+                }
             } else {
                 let c = grad_q.groups[gi].fill;
                 (c.r as f64, c.g as f64, c.b as f64)
             };
+            let off = idx * 4;
             let dr = pre.rgba[off] as f64 - pr;
             let dg = pre.rgba[off + 1] as f64 - pg;
             let db = pre.rgba[off + 2] as f64 - pb;
             let err2 = dr * dr + dg * dg + db * db;
             // Mesh layers reduce broad shading residual substantially without zeroing error completely.
-            sse += if layer_has_mesh[gi] { err2 * 0.25 } else { err2 };
+            sse += if is_mesh { err2 * 0.25 } else { err2 };
             cnt += 1;
         }
     }

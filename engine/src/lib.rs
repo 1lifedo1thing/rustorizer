@@ -27,6 +27,45 @@ pub enum VectorizeError {
     ImageDecode(#[from] image::ImageError),
     #[error("empty image dimensions")]
     EmptyImage,
+    #[error("image dimensions {width}x{height} exceed memory/size budget")]
+    ImageTooLarge { width: u32, height: u32 },
+}
+
+/// Decode an encoded image buffer with bounded allocation/dimensions and applied EXIF orientation.
+pub fn decode_image_bytes(bytes: &[u8], max_scale_factor: u32) -> Result<RgbaImage, VectorizeError> {
+    use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
+    use std::io::Cursor;
+
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(image::ImageError::IoError)?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(256 * 1024 * 1024);
+    reader.limits(limits);
+
+    let mut decoder = reader.into_decoder()?;
+    let (w, h) = decoder.dimensions();
+    if w == 0 || h == 0 {
+        return Err(VectorizeError::EmptyImage);
+    }
+    let scale = u64::from(max_scale_factor.max(1));
+    let scaled_bytes = u64::from(w)
+        .saturating_mul(u64::from(h))
+        .saturating_mul(scale)
+        .saturating_mul(scale)
+        .saturating_mul(4);
+    if scaled_bytes > 512 * 1024 * 1024 {
+        return Err(VectorizeError::ImageTooLarge { width: w, height: h });
+    }
+
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut dyn_img = DynamicImage::from_decoder(decoder)?;
+    dyn_img.apply_orientation(orientation);
+    Ok(dyn_img.to_rgba8())
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -50,17 +89,21 @@ pub struct VectorizeResult {
 }
 
 pub fn suggest_palette_candidates_bytes(bytes: &[u8], counts: &[usize]) -> Result<Vec<Vec<Rgb8>>, VectorizeError> {
-    let img = image::load_from_memory(bytes)?.to_rgba8();
-    if img.width() == 0 || img.height() == 0 {
-        return Err(VectorizeError::EmptyImage);
-    }
+    let img = decode_image_bytes(bytes, 1)?;
     let pre = preprocess_image(&img, &VectorizeConfig::default());
     Ok(suggest_palette_candidates(&pre, counts))
 }
 
 /// Vectorize an encoded image byte slice (PNG/JPEG/BMP/WebP/GIF).
 pub fn vectorize_bytes(bytes: &[u8], cfg: &VectorizeConfig) -> Result<VectorizeResult, VectorizeError> {
-    let img = image::load_from_memory(bytes)?.to_rgba8();
+    let upscale = if cfg.upscale_4x {
+        4
+    } else if cfg.upscale_2x {
+        2
+    } else {
+        1
+    };
+    let img = decode_image_bytes(bytes, upscale)?;
     vectorize_rgba(&img, cfg)
 }
 
@@ -106,12 +149,41 @@ fn run_from_pre(
     (document, colors, pbn_labels, quantize_ms, topology_ms, vectorize_ms, recon_mse)
 }
 
+fn sanitize_config(cfg: &VectorizeConfig) -> VectorizeConfig {
+    let mut clean = cfg.clone();
+    if !clean.min_area.is_finite() {
+        clean.min_area = 5.0;
+    }
+    if !clean.background_threshold.is_finite() {
+        clean.background_threshold = 18.0;
+    }
+    if !clean.centerline_min_spur.is_finite() {
+        clean.centerline_min_spur = 3.0;
+    }
+    if let Some(tol) = clean.curve_error_tol {
+        if !tol.is_finite() {
+            clean.curve_error_tol = None;
+        }
+    }
+    if let Some((col, thresh)) = clean.chroma_key {
+        clean.chroma_key = Some((col, if thresh.is_finite() { thresh.max(0.0) } else { 0.0 }));
+    }
+    if let Some(mut pbn) = clean.paint_by_numbers {
+        if !pbn.min_radius.is_finite() {
+            pbn.min_radius = 6.0;
+        }
+        clean.paint_by_numbers = Some(pbn);
+    }
+    clean
+}
+
 /// Vectorize an RGBA image buffer end-to-end.
 pub fn vectorize_rgba(img: &RgbaImage, cfg: &VectorizeConfig) -> Result<VectorizeResult, VectorizeError> {
     if img.width() == 0 || img.height() == 0 {
         return Err(VectorizeError::EmptyImage);
     }
     let t_start = Instant::now();
+    let cfg = &sanitize_config(cfg);
 
     let detection = analyze_image(img, cfg);
     let (primary_cfg, alt_cfg) = recommend_config(cfg, &detection);

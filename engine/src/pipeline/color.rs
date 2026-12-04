@@ -125,6 +125,22 @@ static SRGB_TO_LINEAR: LazyLock<[f32; 256]> = LazyLock::new(|| {
 });
 
 #[inline]
+pub(crate) fn srgb_to_linear(v: u8) -> f32 {
+    SRGB_TO_LINEAR[v as usize]
+}
+
+#[inline]
+pub(crate) fn linear_to_srgb(l: f32) -> u8 {
+    let c = l.clamp(0.0, 1.0);
+    let s = if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0).round().clamp(0.0, 255.0) as u8
+}
+
+#[inline]
 fn f_lab(t: f32) -> f32 {
     const EPS: f32 = 216.0 / 24389.0;
     const KAPPA: f32 = 24389.0 / 27.0;
@@ -240,7 +256,9 @@ pub fn ciede2000(lab1: Lab, lab2: Lab) -> f32 {
     let dc_s = d_c_p / s_c;
     let dh_s = d_cap_h_p / s_h;
 
-    (dl_s * dl_s + dc_s * dc_s + dh_s * dh_s + r_t * dc_s * dh_s).sqrt() as f32
+    (dl_s * dl_s + dc_s * dc_s + dh_s * dh_s + r_t * dc_s * dh_s)
+        .max(0.0)
+        .sqrt() as f32
 }
 
 /// 5-bit RGB bucketed histogram (`32,768` buckets), ported from `CmpCustomPaletteEditor`.
@@ -259,8 +277,8 @@ pub fn build_5bit_histogram(rgba: &[u8], opaque_mask: &[bool]) -> Vec<BucketEntr
         sum_r: Vec<u64>,
         sum_g: Vec<u64>,
         sum_b: Vec<u64>,
-        maj_rep: Vec<Rgb8>,
-        maj_votes: Vec<i32>,
+        first_rgb: Vec<u32>,
+        multi: Vec<bool>,
     }
     impl HistAcc {
         fn new() -> Self {
@@ -269,34 +287,23 @@ pub fn build_5bit_histogram(rgba: &[u8], opaque_mask: &[bool]) -> Vec<BucketEntr
                 sum_r: vec![0u64; BUCKETS],
                 sum_g: vec![0u64; BUCKETS],
                 sum_b: vec![0u64; BUCKETS],
-                maj_rep: vec![Rgb8::BLACK; BUCKETS],
-                maj_votes: vec![0i32; BUCKETS],
+                first_rgb: vec![u32::MAX; BUCKETS],
+                multi: vec![false; BUCKETS],
             }
         }
-        fn push_range(&mut self, rgba: &[u8], opaque_mask: &[bool], start: usize, end: usize) {
-            for idx in start..end {
-                if !opaque_mask[idx] {
-                    continue;
-                }
-                let off = idx * 4;
-                let r = rgba[off];
-                let g = rgba[off + 1];
-                let b = rgba[off + 2];
-                let px = Rgb8::new(r, g, b);
-                let k = (((r as usize) >> 3) << 10) | (((g as usize) >> 3) << 5) | ((b as usize) >> 3);
-                if self.maj_votes[k] == 0 {
-                    self.maj_rep[k] = px;
-                    self.maj_votes[k] = 1;
-                } else if self.maj_rep[k] == px {
-                    self.maj_votes[k] += 1;
-                } else {
-                    self.maj_votes[k] -= 1;
-                }
-                self.counts[k] += 1;
-                self.sum_r[k] += r as u64;
-                self.sum_g[k] += g as u64;
-                self.sum_b[k] += b as u64;
+        #[inline]
+        fn push_pixel(&mut self, r: u8, g: u8, b: u8) {
+            let rgb24 = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+            let k = (((r as usize) >> 3) << 10) | (((g as usize) >> 3) << 5) | ((b as usize) >> 3);
+            if self.counts[k] == 0 {
+                self.first_rgb[k] = rgb24;
+            } else if !self.multi[k] && self.first_rgb[k] != rgb24 {
+                self.multi[k] = true;
             }
+            self.counts[k] += 1;
+            self.sum_r[k] += r as u64;
+            self.sum_g[k] += g as u64;
+            self.sum_b[k] += b as u64;
         }
         fn merge_from(&mut self, other: &Self) {
             for k in 0..BUCKETS {
@@ -304,53 +311,188 @@ pub fn build_5bit_histogram(rgba: &[u8], opaque_mask: &[bool]) -> Vec<BucketEntr
                 if oc == 0 {
                     continue;
                 }
+                if self.counts[k] == 0 {
+                    self.first_rgb[k] = other.first_rgb[k];
+                    self.multi[k] = other.multi[k];
+                } else if !self.multi[k]
+                    && (other.multi[k] || self.first_rgb[k] != other.first_rgb[k])
+                {
+                    self.multi[k] = true;
+                }
                 self.counts[k] += oc;
                 self.sum_r[k] += other.sum_r[k];
                 self.sum_g[k] += other.sum_g[k];
                 self.sum_b[k] += other.sum_b[k];
-                let ov = other.maj_votes[k];
-                if ov > 0 {
-                    if self.maj_votes[k] == 0 {
-                        self.maj_rep[k] = other.maj_rep[k];
-                        self.maj_votes[k] = ov;
-                    } else if self.maj_rep[k] == other.maj_rep[k] {
-                        self.maj_votes[k] += ov;
-                    } else if ov > self.maj_votes[k] {
-                        self.maj_rep[k] = other.maj_rep[k];
-                        self.maj_votes[k] = ov - self.maj_votes[k];
-                    } else {
-                        self.maj_votes[k] -= ov;
-                    }
-                }
             }
         }
     }
 
     let n = opaque_mask.len();
     let acc = if n >= 32_768 {
-        let chunk = (n / rayon::current_num_threads().max(2)).clamp(8192, 65536);
-        let ranges: Vec<(usize, usize)> = (0..n)
-            .step_by(chunk)
-            .map(|s| (s, (s + chunk).min(n)))
-            .collect();
-        let parts: Vec<HistAcc> = ranges
+        const CHUNK: usize = 16_384;
+        (0..n)
             .into_par_iter()
-            .map(|(s, e)| {
-                let mut h = HistAcc::new();
-                h.push_range(rgba, opaque_mask, s, e);
+            .step_by(CHUNK)
+            .fold(HistAcc::new, |mut h, start| {
+                let end = (start + CHUNK).min(n);
+                for idx in start..end {
+                    if !opaque_mask[idx] {
+                        continue;
+                    }
+                    let off = idx * 4;
+                    h.push_pixel(rgba[off], rgba[off + 1], rgba[off + 2]);
+                }
                 h
             })
-            .collect();
-        let mut combined = HistAcc::new();
-        for p in &parts {
-            combined.merge_from(p);
-        }
-        combined
+            .reduce(HistAcc::new, |mut a, b| {
+                a.merge_from(&b);
+                a
+            })
     } else {
         let mut h = HistAcc::new();
-        h.push_range(rgba, opaque_mask, 0, n);
+        for idx in 0..n {
+            if !opaque_mask[idx] {
+                continue;
+            }
+            let off = idx * 4;
+            h.push_pixel(rgba[off], rgba[off + 1], rgba[off + 2]);
+        }
         h
     };
+
+    // Resolve exact true mode for mixed 5-bit buckets deterministically regardless of thread count.
+    let mut mixed_slot = vec![u32::MAX; BUCKETS];
+    let mut mixed_count = 0usize;
+    for k in 0..BUCKETS {
+        if acc.counts[k] > 0 && acc.multi[k] {
+            mixed_slot[k] = mixed_count as u32;
+            mixed_count += 1;
+        }
+    }
+
+    let mut mixed_modes: Vec<Rgb8> = Vec::new();
+    if mixed_count > 0 && mixed_count <= 2048 {
+        let total_sub = mixed_count * 512;
+        let sub_counts = if n >= 32_768 {
+            const CHUNK: usize = 16_384;
+            (0..n)
+                .into_par_iter()
+                .step_by(CHUNK)
+                .fold(
+                    || vec![0u32; total_sub],
+                    |mut sub, start| {
+                        let end = (start + CHUNK).min(n);
+                        for idx in start..end {
+                            if !opaque_mask[idx] {
+                                continue;
+                            }
+                            let off = idx * 4;
+                            let r = rgba[off];
+                            let g = rgba[off + 1];
+                            let b = rgba[off + 2];
+                            let k = (((r as usize) >> 3) << 10)
+                                | (((g as usize) >> 3) << 5)
+                                | ((b as usize) >> 3);
+                            let slot = mixed_slot[k];
+                            if slot != u32::MAX {
+                                let sub9 = (((r as usize) & 7) << 6)
+                                    | (((g as usize) & 7) << 3)
+                                    | ((b as usize) & 7);
+                                sub[slot as usize * 512 + sub9] += 1;
+                            }
+                        }
+                        sub
+                    },
+                )
+                .reduce(
+                    || vec![0u32; total_sub],
+                    |mut a, b| {
+                        for (av, &bv) in a.iter_mut().zip(b.iter()) {
+                            *av += bv;
+                        }
+                        a
+                    },
+                )
+        } else {
+            let mut sub = vec![0u32; total_sub];
+            for (idx, &opaque) in opaque_mask.iter().enumerate() {
+                if !opaque {
+                    continue;
+                }
+                let off = idx * 4;
+                let r = rgba[off];
+                let g = rgba[off + 1];
+                let b = rgba[off + 2];
+                let k = (((r as usize) >> 3) << 10)
+                    | (((g as usize) >> 3) << 5)
+                    | ((b as usize) >> 3);
+                let slot = mixed_slot[k];
+                if slot != u32::MAX {
+                    let sub9 =
+                        (((r as usize) & 7) << 6) | (((g as usize) & 7) << 3) | ((b as usize) & 7);
+                    sub[slot as usize * 512 + sub9] += 1;
+                }
+            }
+            sub
+        };
+
+        mixed_modes.reserve(mixed_count);
+        for k in 0..BUCKETS {
+            let slot = mixed_slot[k];
+            if slot == u32::MAX {
+                continue;
+            }
+            let base_r = ((k >> 10) & 31) << 3;
+            let base_g = ((k >> 5) & 31) << 3;
+            let base_b = (k & 31) << 3;
+            let base = slot as usize * 512;
+            let mut best_sub = 0usize;
+            let mut best_cnt = 0u32;
+            for sub9 in 0..512 {
+                let c = sub_counts[base + sub9];
+                if c > best_cnt {
+                    best_cnt = c;
+                    best_sub = sub9;
+                }
+            }
+            mixed_modes.push(Rgb8::new(
+                (base_r | ((best_sub >> 6) & 7)) as u8,
+                (base_g | ((best_sub >> 3) & 7)) as u8,
+                (base_b | (best_sub & 7)) as u8,
+            ));
+        }
+    } else if mixed_count > 0 {
+        let mut slot_rgb_counts: Vec<std::collections::HashMap<u32, u32>> =
+            vec![std::collections::HashMap::new(); mixed_count];
+        for (idx, &opaque) in opaque_mask.iter().enumerate() {
+            if !opaque {
+                continue;
+            }
+            let off = idx * 4;
+            let r = rgba[off];
+            let g = rgba[off + 1];
+            let b = rgba[off + 2];
+            let k = (((r as usize) >> 3) << 10) | (((g as usize) >> 3) << 5) | ((b as usize) >> 3);
+            let slot = mixed_slot[k];
+            if slot != u32::MAX {
+                let rgb24 = ((r as u32) << 16) | ((g as u32) << 8) | (b as u32);
+                *slot_rgb_counts[slot as usize].entry(rgb24).or_insert(0) += 1;
+            }
+        }
+        mixed_modes.reserve(mixed_count);
+        for map in slot_rgb_counts {
+            let best_rgb = map
+                .into_iter()
+                .max_by_key(|&(rgb, cnt)| (cnt, std::cmp::Reverse(rgb)))
+                .map(|(rgb, _)| rgb)
+                .unwrap_or(0);
+            mixed_modes.push(Rgb8::new(
+                ((best_rgb >> 16) & 0xff) as u8,
+                ((best_rgb >> 8) & 0xff) as u8,
+                (best_rgb & 0xff) as u8,
+            ));
+        }
+    }
 
     let mut out = Vec::new();
     for k in 0..BUCKETS {
@@ -363,7 +505,16 @@ pub fn build_5bit_histogram(rgba: &[u8], opaque_mask: &[bool]) -> Vec<BucketEntr
             (acc.sum_g[k] / c as u64) as u8,
             (acc.sum_b[k] / c as u64) as u8,
         );
-        let mode_color = if acc.maj_votes[k] > 0 { acc.maj_rep[k] } else { avg };
+        let mode_color = if !acc.multi[k] {
+            let rgb24 = acc.first_rgb[k];
+            Rgb8::new(
+                ((rgb24 >> 16) & 0xff) as u8,
+                ((rgb24 >> 8) & 0xff) as u8,
+                (rgb24 & 0xff) as u8,
+            )
+        } else {
+            mixed_modes[mixed_slot[k] as usize]
+        };
         out.push(BucketEntry {
             color: avg,
             mode_color,

@@ -33,6 +33,9 @@ fn write_result(res: Result<Vec<u8>, String>) -> i32 {
 /// Allocate `len` bytes inside linear WASM memory so the host can pass input buffers.
 #[no_mangle]
 pub extern "C" fn alloc(len: usize) -> *mut u8 {
+    if len > isize::MAX as usize {
+        return std::ptr::null_mut();
+    }
     let mut buf = Vec::<u8>::with_capacity(len);
     let ptr = buf.as_mut_ptr();
     std::mem::forget(buf);
@@ -45,7 +48,7 @@ pub extern "C" fn alloc(len: usize) -> *mut u8 {
 /// `ptr` and `len` must match the exact pointer and capacity from [`alloc`].
 #[no_mangle]
 pub unsafe extern "C" fn dealloc(ptr: *mut u8, len: usize) {
-    if !ptr.is_null() {
+    if !ptr.is_null() && len <= isize::MAX as usize {
         drop(Vec::from_raw_parts(ptr, 0, len));
     }
 }
@@ -109,6 +112,27 @@ fn run_suggest_palettes(image: &[u8], counts_json: &[u8]) -> Result<Vec<u8>, Str
 ///
 /// # Safety
 /// `img`/`img_len` and `cfg`/`cfg_len` (when non-zero) must reference readable guest memory.
+fn slice_from_ffi<'a>(ptr: *const u8, len: usize, label: &str) -> Result<&'a [u8], String> {
+    if len == 0 {
+        return Ok(&[]);
+    }
+    if ptr.is_null() {
+        return Err(format!("null {label} pointer with non-zero length {len}"));
+    }
+    if len > isize::MAX as usize {
+        return Err(format!("{label} length {len} exceeds address limit"));
+    }
+    Ok(unsafe { std::slice::from_raw_parts(ptr, len) })
+}
+
+fn call_guarded(f: impl FnOnce() -> Result<Vec<u8>, String>) -> i32 {
+    let res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(r) => r,
+        Err(_) => Err("internal panic during vectorization".to_string()),
+    };
+    write_result(res)
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn vectorize(
     img: *const u8,
@@ -116,17 +140,11 @@ pub unsafe extern "C" fn vectorize(
     cfg: *const u8,
     cfg_len: usize,
 ) -> i32 {
-    let image = if img_len == 0 || img.is_null() {
-        &[][..]
-    } else {
-        std::slice::from_raw_parts(img, img_len)
-    };
-    let config = if cfg_len == 0 || cfg.is_null() {
-        &[][..]
-    } else {
-        std::slice::from_raw_parts(cfg, cfg_len)
-    };
-    write_result(run_vectorize(image, config))
+    call_guarded(|| {
+        let image = slice_from_ffi(img, img_len, "image")?;
+        let config = slice_from_ffi(cfg, cfg_len, "config")?;
+        run_vectorize(image, config)
+    })
 }
 
 /// Vectorize encoded image bytes and return the full `VectorizeResult` JSON matching `/v1/vectorize`.
@@ -141,17 +159,11 @@ pub unsafe extern "C" fn vectorize_json(
     cfg: *const u8,
     cfg_len: usize,
 ) -> i32 {
-    let image = if img_len == 0 || img.is_null() {
-        &[][..]
-    } else {
-        std::slice::from_raw_parts(img, img_len)
-    };
-    let config = if cfg_len == 0 || cfg.is_null() {
-        &[][..]
-    } else {
-        std::slice::from_raw_parts(cfg, cfg_len)
-    };
-    write_result(run_vectorize_json(image, config))
+    call_guarded(|| {
+        let image = slice_from_ffi(img, img_len, "image")?;
+        let config = slice_from_ffi(cfg, cfg_len, "config")?;
+        run_vectorize_json(image, config)
+    })
 }
 
 /// Suggest quantized color palettes for encoded image bytes.
@@ -166,17 +178,11 @@ pub unsafe extern "C" fn suggest_palettes(
     counts: *const u8,
     counts_len: usize,
 ) -> i32 {
-    let image = if img_len == 0 || img.is_null() {
-        &[][..]
-    } else {
-        std::slice::from_raw_parts(img, img_len)
-    };
-    let counts_json = if counts_len == 0 || counts.is_null() {
-        &[][..]
-    } else {
-        std::slice::from_raw_parts(counts, counts_len)
-    };
-    write_result(run_suggest_palettes(image, counts_json))
+    call_guarded(|| {
+        let image = slice_from_ffi(img, img_len, "image")?;
+        let counts_json = slice_from_ffi(counts, counts_len, "counts")?;
+        run_suggest_palettes(image, counts_json)
+    })
 }
 
 #[cfg(test)]
@@ -237,5 +243,16 @@ mod tests {
         let code = unsafe { vectorize(bad.as_ptr(), bad.len(), std::ptr::null(), 0) };
         assert_eq!(code, 1);
         assert!(result_len() > 0);
+
+        let png = sample_circle_png();
+        let null_cfg_code = unsafe { vectorize(png.as_ptr(), png.len(), std::ptr::null(), 123) };
+        assert_eq!(null_cfg_code, 1);
+
+        let empty_pal = br#"{"custom_palette":[]}"#;
+        let pal_code = unsafe {
+            vectorize_json(png.as_ptr(), png.len(), empty_pal.as_ptr(), empty_pal.len())
+        };
+        assert_eq!(pal_code, 0);
+        assert!(alloc(isize::MAX as usize + 1).is_null());
     }
 }
